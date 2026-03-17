@@ -10,7 +10,7 @@ from sentence_transformers import SentenceTransformer
 server = Server("rag-docs")
 
 chroma_client = chromadb.PersistentClient(path="./chroma_db")
-collection = chroma_client.get_or_create_collection(name="rag_docs")
+collection = chroma_client.get_or_create_collection(name="docs")
 model = SentenceTransformer("all-MiniLM-L6-v2")
 
 os.makedirs("logs", exist_ok=True)

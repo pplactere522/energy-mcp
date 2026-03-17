@@ -13,9 +13,9 @@ load_dotenv()
 USE_OPENAI = os.getenv("USE_OPENAI", "false").lower() == "true"
 if USE_OPENAI:
     #MODEL_NAME="gpt-4.1"
-    MODEL_NAME="gpt-4o-mini"
+    MODEL_NAME=os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 else:
-    MODEL_NAME="qwen2:7b"
+    MODEL_NAME=os.getenv("OLLAMA_MODEL", "qwen2:7b")
 
 SYSTEM_PROMPT=f"""You are a helpful customer service assistant for an energy company.
         You help customers query their electrical readings and understand their energy usage.
@@ -203,21 +203,43 @@ class EnergyMCPClient:
 
         # usage is on the last chunk
         if last_chunk and last_chunk.usage:
-            self._track_usage(last_chunk.usage)        
+            self._track_usage(last_chunk.usage)   
 
+            # yield chart after text response if one was generated
+            if self._pending_chart:
+                yield self._pending_chart
+                self._pending_chart = None 
+    
     def _build_messages(self, message, history, max_history=10):
+
+        # print(f"History length: {len(history)}")
+        # for i, item in enumerate(history):
+        #     if isinstance(item, dict):
+        #         print(f"  item {i}: {str(item.get('content', ''))[:100]}")
+        #     else:
+        #         print(f"  item {i}: {str(item)[:100]}")
+
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-        
         
         recent_history = history[-max_history:]
         
         for item in recent_history:
-            if isinstance(item, dict):
-                messages.append({"role": item["role"], "content": item["content"]})
+            if isinstance(item, list):
+                # Gradio format - list of dicts with 'text' key
+                for msg in item:
+                    if isinstance(msg, dict) and "text" in msg:
+                        content = strip_messages(msg["text"])
+                        # figure out role from position in history
+                        idx = recent_history.index(item)
+                        role = "user" if idx % 2 == 0 else "assistant"
+                        messages.append({"role": role, "content": content})
+            elif isinstance(item, dict):
+                content = strip_messages(item.get("content", ""))
+                messages.append({"role": item["role"], "content": content})
             else:
                 human, assistant = item
-                messages.append({"role": "user", "content": human})
-                messages.append({"role": "assistant", "content": assistant})
+                messages.append({"role": "user", "content": strip_messages(human)})
+                messages.append({"role": "assistant", "content": strip_messages(assistant)})
         
         messages.append({"role": "user", "content": message})
         return messages
@@ -287,5 +309,15 @@ class EnergyMCPClient:
             self.total_cost += cost
             print(f"  [tokens: {usage.total_tokens} | cost: ${cost:.6f} | total: ${self.total_cost:.4f}]")
         else:
-            print(f"  [tokens: {usage.total_tokens}]")            
-        
+            print(f"  [tokens: {usage.total_tokens}]")
+
+def strip_messages(content: str) -> str:
+    if not isinstance(content, str):
+        content = str(content)
+    if "data:image/png;base64," in content:
+        print("  [stripped base64 from history]")
+        return "[chart was displayed]"
+    if len(content) > 10000:
+        print(f"  [stripped large content: {len(content)} chars]")
+        return "[large content removed]"
+    return content
