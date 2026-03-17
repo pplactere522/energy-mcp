@@ -2,7 +2,7 @@
 import chromadb
 from sentence_transformers import SentenceTransformer
 
-client = chromadb.PersistentClient(path="./chroma_db")
+client = chromadb.PersistentClient(path="./db/chroma_db")
 collection = client.get_or_create_collection(name="docs")
 
 print(f"Total chunks in collection: {collection.count()}")

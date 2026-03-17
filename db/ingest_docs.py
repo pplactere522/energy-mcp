@@ -17,8 +17,8 @@ from sentence_transformers import SentenceTransformer
 # More control
 # initialize chroma and embedding model
 
-client = chromadb.PersistentClient(path="./chroma_db")
-collection = client.get_or_create_collection(name="rag_docs")
+client = chromadb.PersistentClient(path="./db/chroma_db")
+collection = client.get_or_create_collection(name="docs")
 model = SentenceTransformer("all-MiniLM-L6-v2")
 
 def read_pdf(filepath): 
@@ -83,7 +83,7 @@ def ingest_file(filepath):
     print(f"  Done!")
 
 # ingest all files in docs folder
-docs_folder = "./docs"
+docs_folder = "./rag_docs"
 for filename in os.listdir(docs_folder):
     filepath = os.path.join(docs_folder, filename)
     ingest_file(filepath)

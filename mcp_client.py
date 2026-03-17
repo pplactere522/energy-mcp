@@ -81,11 +81,11 @@ class EnergyMCPClient:
     async def initialize(self):
         db_server_params = StdioServerParameters(
             command=sys.executable,  # uses the same Python that's running app.py
-            args=["server_db.py"]
+            args=["servers/server_db.py"]
         )
         rag_server_params = StdioServerParameters(
             command=sys.executable,  # uses the same Python that's running app.py
-            args=["server_rag.py"]
+            args=["servers/server_rag.py"]
         )
 
         self._db_cm = stdio_client(db_server_params)

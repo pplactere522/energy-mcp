@@ -1,5 +1,5 @@
 import sqlite3
-conn = sqlite3.connect("readings.db")
+conn = sqlite3.connect("db/readings.db")
 cursor = conn.cursor()
 
 # check table structure

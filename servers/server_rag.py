@@ -9,7 +9,7 @@ from sentence_transformers import SentenceTransformer
 #npx @modelcontextprotocol/inspector python server_rag.py
 server = Server("rag-docs")
 
-chroma_client = chromadb.PersistentClient(path="./chroma_db")
+chroma_client = chromadb.PersistentClient(path="./db/chroma_db")
 collection = chroma_client.get_or_create_collection(name="docs")
 model = SentenceTransformer("all-MiniLM-L6-v2")
 

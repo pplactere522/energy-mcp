@@ -2,7 +2,7 @@ import sqlite3
 import random
 from datetime import datetime, timedelta
 
-conn = sqlite3.connect("readings.db")
+conn = sqlite3.connect("db/readings.db")
 cursor = conn.cursor()
 
 cursor.execute("DROP TABLE IF EXISTS histlog")

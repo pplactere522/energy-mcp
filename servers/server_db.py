@@ -180,7 +180,7 @@ async def call_tool(name: str, arguments: dict):
     log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")    
 
     if name == "query_readings":
-        conn = sqlite3.connect("readings.db")
+        conn = sqlite3.connect("db/readings.db")
         cursor = conn.cursor()
 
         # get aggregation type, default to MAX if not provided
@@ -240,7 +240,7 @@ async def call_tool(name: str, arguments: dict):
             text=f"The {agg.lower()} value for {field} ({measurement}) for customer {uid} was {result}"
         )]
     elif name == "get_available_fields":
-        conn = sqlite3.connect("readings.db")
+        conn = sqlite3.connect("db/readings.db")
         cursor = conn.cursor()
 
         # get distinct fields for this customer
@@ -267,7 +267,7 @@ async def call_tool(name: str, arguments: dict):
             text=f"Available fields for {arguments['uid']}:\n" + "\n".join(fields)
         )]
     elif name == "get_readings_chart":
-        conn   = sqlite3.connect("readings.db")
+        conn   = sqlite3.connect("db/readings.db")
         cursor = conn.cursor()
 
         # handle single field or list of fields
