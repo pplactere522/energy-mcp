@@ -4,14 +4,18 @@ from openai import OpenAI
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 import os
+import sys
+import user
+from dotenv import load_dotenv
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+load_dotenv()
 
-MODEL_NAME="qwen2:7b"
-#MODEL_NAME="gpt-4.1"
-
-# simulate a logged in user — in production this comes from your website's auth session
-CURRENT_USER_UID = "u001"
+USE_OPENAI = os.getenv("USE_OPENAI", "false").lower() == "true"
+if USE_OPENAI:
+    #MODEL_NAME="gpt-4.1"
+    MODEL_NAME="gpt-4o-mini"
+else:
+    MODEL_NAME="qwen2:7b"
 
 SYSTEM_PROMPT=f"""You are a helpful customer service assistant for an energy company.
         You help customers query their electrical readings and understand their energy usage.
@@ -19,14 +23,18 @@ SYSTEM_PROMPT=f"""You are a helpful customer service assistant for an energy com
 
         Today's date is {datetime.now().strftime('%Y-%m-%d')}.
 
-        The customer's UID is {CURRENT_USER_UID}. Always use this automatically. Never ask the customer for it and never mention it.
+        The customer's UID is {user.UserSet.CURRENT_USER_UID}. Always use this automatically. Never ask the customer for it and never mention it.
 
         When a customer asks about their readings:
         - Always call get_available_fields first to confirm valid field names before querying.
         - When a customer asks about a specific reading type without specifying a channel ask which phase or channel they want before querying.
         - When a customer asks about documentation, how something works or need help use search_docs
         - Never guess dates, use today's date as reference for relative dates like 'yesterday' or 'last week'
-        - If no data is found, let the customer know politely       
+        - If no data is found, let the customer know politely      
+
+        When a customer asks to see a graph, chart, or plot of their readings:
+        - Use get_readings_chart
+        - Always ask which field/channel they want before generating a chart if not specified.
 
         Be friendly, concise and professional."""
 
@@ -50,24 +58,33 @@ LOCAL_TOOLS = [
 class EnergyMCPClient:
     def __init__(self, model=MODEL_NAME):
         self.model = model
-        self.ollama_client = OpenAI(
-            # local model
-            base_url="http://localhost:11434/v1",
-            api_key="ollama"
-            # Open AI model
-            #api_key=OPENAI_API_KEY            
-        )
+
+        if USE_OPENAI:
+            self.client = OpenAI(
+                api_key=os.getenv("OPENAI_API_KEY")
+            )            
+        else:
+            self.client = OpenAI(
+                base_url="http://localhost:11434/v1",
+                api_key="ollama"
+            )
+
         self.db_session = None
         self.rag_session = None
         self.all_tools = []
+        self.db_tool_names = []
+        self.rag_tool_names = []
+        self._pending_chart = None
+        self.total_tokens = 0
+        self.total_cost = 0.0
 
     async def initialize(self):
         db_server_params = StdioServerParameters(
-            command="python",
+            command=sys.executable,  # uses the same Python that's running app.py
             args=["server_db.py"]
         )
         rag_server_params = StdioServerParameters(
-            command="python",
+            command=sys.executable,  # uses the same Python that's running app.py
             args=["server_rag.py"]
         )
 
@@ -120,17 +137,21 @@ class EnergyMCPClient:
         messages = self._build_messages(message, history)
         messages, response = await self._run_tool_loop(messages)
         return response.choices[0].message.content
-                
+
     async def stream_chat(self, message, history=[]):
         messages = self._build_messages(message, history)
         
         # yield tool status messages during tool loop
         # we need a modified version of _run_rool_loop that yields
-        response = self.ollama_client.chat.completions.create(
+        response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
             tools=self.all_tools
         )
+        
+        # track tool loop calls
+        if response.usage:
+            self._track_usage(response.usage)
 
         while response.choices[0].finish_reason == "tool_calls":
             tool_calls = response.choices[0].message.tool_calls
@@ -150,30 +171,47 @@ class EnergyMCPClient:
                     "content": result
                 })
 
-            response = self.ollama_client.chat.completions.create(
+            response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
                 tools=self.all_tools
             )
 
+        # track each tool loop call
+        if response.usage:
+            self._track_usage(response.usage)
+
         # stream final response
-        stream = self.ollama_client.chat.completions.create(
+        stream = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
-            stream=True
+            stream=True,
+            stream_options={"include_usage": True}
         )
 
         partial = ""
+        last_chunk = None
         for chunk in stream:
+            if not chunk.choices:
+                last_chunk = chunk
+                continue
             delta = chunk.choices[0].delta.content
             if delta:
                 partial += delta
                 yield partial
+            last_chunk = chunk
 
-    def _build_messages(self, message, history):
+        # usage is on the last chunk
+        if last_chunk and last_chunk.usage:
+            self._track_usage(last_chunk.usage)        
+
+    def _build_messages(self, message, history, max_history=10):
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         
-        for item in history:
+        
+        recent_history = history[-max_history:]
+        
+        for item in recent_history:
             if isinstance(item, dict):
                 messages.append({"role": item["role"], "content": item["content"]})
             else:
@@ -185,7 +223,7 @@ class EnergyMCPClient:
         return messages
 
     async def _run_tool_loop(self, messages):
-        response = self.ollama_client.chat.completions.create(
+        response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
             tools=self.all_tools
@@ -209,11 +247,19 @@ class EnergyMCPClient:
                     "content": result
                 })
 
-            response = self.ollama_client.chat.completions.create(
+            response = self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
                 tools=self.all_tools
             )
+
+            # track tokens after each call inside the loop
+            if response.usage:
+                self._track_usage(response.usage)
+
+        # track final response too
+        if response.usage:
+            self._track_usage(response.usage)            
 
         return messages, response
 
@@ -222,7 +268,24 @@ class EnergyMCPClient:
             return get_current_datetime()
         elif tool_name in self.db_tool_names:
             tool_result = await self.db_session.call_tool(tool_name, tool_args)
-            return tool_result.content[0].text
+            #result = tool_result.content[0].text
+            result = ""
+            for content in tool_result.content:
+                if content.type == "text":
+                    result = content.text
+                elif content.type == "image":
+                    self._pending_chart = f"![chart](data:image/png;base64,{content.data})"
+            return result            
         elif tool_name in self.rag_tool_names:
             tool_result = await self.rag_session.call_tool(tool_name, tool_args)
-            return tool_result.content[0].text                  
+            return tool_result.content[0].text
+
+    def _track_usage(self, usage):
+        self.total_tokens += usage.total_tokens
+        if USE_OPENAI:
+            cost = (usage.prompt_tokens * 0.00000015) + (usage.completion_tokens * 0.0000006)
+            self.total_cost += cost
+            print(f"  [tokens: {usage.total_tokens} | cost: ${cost:.6f} | total: ${self.total_cost:.4f}]")
+        else:
+            print(f"  [tokens: {usage.total_tokens}]")            
+        

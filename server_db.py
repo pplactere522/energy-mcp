@@ -2,7 +2,25 @@ import sqlite3
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp import types
+import matplotlib
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+import base64
+import logging
+import json
+import io
+from datetime import datetime
+import os
 #npx @modelcontextprotocol/inspector python server_db.py
+
+# create downloads folder if it doesn't exist
+os.makedirs("downloads", exist_ok=True)
+os.makedirs("logs", exist_ok=True)
+logging.basicConfig(
+    filename="logs/server_db.log",
+    level=logging.DEBUG,
+    format="%(asctime)s %(message)s"
+)
 
 # ─────────────────────────────────────────────
 # Create the MCP server instance with a name.
@@ -108,6 +126,42 @@ async def list_tools():
                 },
                 "required": ["uid"]
             }
+        ),
+        # third tool — lets the model generate a graph/chart
+        types.Tool(
+            name="get_readings_chart",
+            description="""Generate a line chart of electrical readings over time for a customer.
+            Use this when a customer asks to see a graph, chart, or plot of their readings.
+            Returns a chart image showing values over the specified time period.""",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "uid": {
+                        "type": "string",
+                        "description": "The customer/device UID e.g. u001"
+                    },
+                    "field": {
+                        # "type": "string",
+                        # "description": "The specific channel to plot e.g. readings.voltage.an"
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "One or more channels to plot e.g. ['readings.voltage.an', 'readings.voltage.bn']"
+                    },
+                    "measurement": {
+                        "type": "string",
+                        "description": "Use 'load_short' for recent/specific queries, 'load_long' for historical summaries"
+                    },
+                    "date_from": {
+                        "type": "string",
+                        "description": "Start date in YYYY-MM-DD or YYYY-MM-DD HH:MM:SS format"
+                    },
+                    "date_to": {
+                        "type": "string",
+                        "description": "End date in YYYY-MM-DD or YYYY-MM-DD HH:MM:SS format"
+                    }
+                },
+                "required": ["uid", "field"]
+            }
         )
     ]
 
@@ -121,6 +175,10 @@ async def list_tools():
 # ─────────────────────────────────────────────
 @server.call_tool()
 async def call_tool(name: str, arguments: dict):
+
+    log_msg(f"Tool called: {name}")
+    log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")    
+
     if name == "query_readings":
         conn = sqlite3.connect("readings.db")
         cursor = conn.cursor()
@@ -208,7 +266,113 @@ async def call_tool(name: str, arguments: dict):
             type="text",
             text=f"Available fields for {arguments['uid']}:\n" + "\n".join(fields)
         )]
+    elif name == "get_readings_chart":
+        conn   = sqlite3.connect("readings.db")
+        cursor = conn.cursor()
 
+        # handle single field or list of fields
+        fields      = arguments["field"] if isinstance(arguments["field"], list) else [arguments["field"]]
+        uid         = arguments["uid"]
+        measurement = arguments.get("measurement", "load_short")
+
+        # build date filters once — same for all fields
+        date_filters = ""
+        date_params  = []
+        if "date_from" in arguments:
+            date_from = arguments["date_from"]
+            if len(date_from) == 10:
+                date_from += " 00:00:00"
+            date_filters += " AND timestamp >= ?"
+            date_params.append(date_from)
+        if "date_to" in arguments:
+            date_to = arguments["date_to"]
+            if len(date_to) == 10:
+                date_to += " 23:59:59"
+            date_filters += " AND timestamp <= ?"
+            date_params.append(date_to)
+
+        colors = ["#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed", "#db2777"]
+        fig, ax = plt.subplots(figsize=(12, 5))
+
+        any_data = False
+        all_timestamps = []
+
+        for i, field in enumerate(fields):
+            query  = "SELECT timestamp, value FROM histlog WHERE uid = ? AND field = ? AND measurement = ?"
+            params = [uid, field, measurement] + date_params
+            query += date_filters + " ORDER BY timestamp"
+
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+
+            if rows:
+                any_data = True
+                timestamps = [datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S") for row in rows]
+                values     = [row[1] for row in rows]
+                color      = colors[i % len(colors)]
+                ax.plot(timestamps, values, linewidth=1, label=field, color=color)
+                ax.fill_between(timestamps, values, alpha=0.05, color=color)
+                all_timestamps.extend(timestamps)
+
+        conn.close()
+
+        if not any_data:
+            plt.close()
+            return [types.TextContent(
+                type="text",
+                text=f"No data found for the specified fields in the given date range."
+            )]
+
+        # title
+        title = ", ".join(fields) if len(fields) > 1 else fields[0]
+        ax.set_title(f"{title} — {uid}", fontsize=13, fontweight="bold")
+        ax.set_xlabel("Time")
+        ax.set_ylabel("Value")
+        ax.grid(True, alpha=0.3)
+        if len(fields) > 1:
+            ax.legend()
+
+        # format x axis based on date range
+        if all_timestamps:
+            date_range = (max(all_timestamps) - min(all_timestamps)).days
+            if date_range <= 2:
+                ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d %H:%M"))
+            elif date_range <= 30:
+                ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
+            else:
+                ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+
+        plt.xticks(rotation=45)
+        plt.tight_layout()
+
+        # save to file
+        os.makedirs("downloads", exist_ok=True)
+        ts_str    = datetime.now().strftime("%Y%m%d_%H%M%S")
+        field_str = "multi" if len(fields) > 1 else fields[0].replace('.', '_')
+        filename  = f"downloads/chart_{uid}_{field_str}_{ts_str}.png"
+        plt.savefig(filename, dpi=150, bbox_inches="tight")
+
+        # encode as base64 for Gradio
+        buf = io.BytesIO()
+        plt.savefig(buf, format="png", dpi=150, bbox_inches="tight")
+        buf.seek(0)
+        img_base64 = base64.b64encode(buf.read()).decode("utf-8")
+        plt.close()
+
+        return [
+            types.TextContent(
+                type="text",
+                text=f"Chart generated and saved as {filename}"
+            ),
+            types.ImageContent(
+                type="image",
+                data=img_base64,
+                mimeType="image/png"
+            )
+        ]
+    
+def log_msg(msg: str):
+    logging.debug(msg)
 
 # ─────────────────────────────────────────────
 # main() starts the MCP server using stdio

@@ -2,6 +2,9 @@ import chromadb
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp import types
+import json
+import os
+import logging
 from sentence_transformers import SentenceTransformer
 #npx @modelcontextprotocol/inspector python server_rag.py
 server = Server("rag-docs")
@@ -9,6 +12,15 @@ server = Server("rag-docs")
 chroma_client = chromadb.PersistentClient(path="./chroma_db")
 collection = chroma_client.get_or_create_collection(name="rag_docs")
 model = SentenceTransformer("all-MiniLM-L6-v2")
+
+os.makedirs("logs", exist_ok=True)
+logging.basicConfig(
+    filename="logs/server_rag.log",
+    level=logging.DEBUG,
+    format="%(asctime)s %(message)s"
+)
+## Windows PowerShell
+# Get-Content server_db.log -Wait
 
 @server.list_tools()
 async def list_tools():
@@ -38,6 +50,8 @@ async def list_tools():
 
 @server.call_tool()
 async def call_tool(name: str, arguments: dict):
+    log_msg(f"Tool called: {name}")
+    log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")    
     if name == "search_docs":
         query = arguments["query"]
         num_results = arguments.get("num_results", 3)
@@ -62,7 +76,8 @@ async def call_tool(name: str, arguments: dict):
             text=response if response else "No relevant documentation found."
         )]
 
-
+def log_msg(msg: str):
+    logging.debug(msg)
 
 async def main():
     async with stdio_server() as (read_stream, write_stream):

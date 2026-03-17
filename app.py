@@ -1,6 +1,7 @@
 import asyncio
 import gradio as gr
 from mcp_client import EnergyMCPClient
+import user
 
 client = EnergyMCPClient()
 
@@ -13,11 +14,12 @@ async def main():
 
     demo = gr.ChatInterface(
         fn=chat_async,
-        title="Energy Assistant",
+        title="Chat Assistant",
         examples=[
             "What was my max voltage in January?",
-            "What is my average current for {USER_ID} last month?",
-            "How do I read my energy bill?"
+            f"What is my average current for {user.UserSet.CURRENT_USER_UID} last month?",
+            "How do I read my energy bill?",
+            "Show me a graph of last months Q14 wh",
         ]
     )
     demo.launch(prevent_thread_lock=True)
