@@ -6,6 +6,7 @@ from mcp.client.stdio import stdio_client
 import os
 import sys
 import user
+import logging
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -37,6 +38,23 @@ SYSTEM_PROMPT=f"""You are a helpful customer service assistant for an energy com
         - Always ask which field/channel they want before generating a chart if not specified.
 
         Be friendly, concise and professional."""
+
+os.makedirs("downloads", exist_ok=True)
+# logging.basicConfig(
+#     filename="logs/chatlog.log",
+#     level=logging.DEBUG,
+#     format="%(asctime)s %(message)s"
+# )
+# in mcp_client.py
+chat_logger = logging.getLogger("chat")
+chat_logger.setLevel(logging.DEBUG)
+
+handler = logging.FileHandler("logs/chatlog.log")
+handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+chat_logger.addHandler(handler)
+
+# prevent it from propagating to root logger
+chat_logger.propagate = False
 
 def get_current_datetime() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -136,6 +154,7 @@ class EnergyMCPClient:
     async def chat(self, message, history=[]):
         messages = self._build_messages(message, history)
         messages, response = await self._run_tool_loop(messages)
+        log_response(response)
         return response.choices[0].message.content
 
     async def stream_chat(self, message, history=[]):
@@ -176,6 +195,8 @@ class EnergyMCPClient:
                 messages=messages,
                 tools=self.all_tools
             )
+            
+            log_response(response)
 
         # track each tool loop call
         if response.usage:
@@ -204,6 +225,7 @@ class EnergyMCPClient:
         # usage is on the last chunk
         if last_chunk and last_chunk.usage:
             self._track_usage(last_chunk.usage)   
+            logging.debug(f"Stream tokens: {last_chunk.usage.total_tokens}")
 
             # yield chart after text response if one was generated
             if self._pending_chart:
@@ -321,3 +343,15 @@ def strip_messages(content: str) -> str:
         print(f"  [stripped large content: {len(content)} chars]")
         return "[large content removed]"
     return content
+
+# log what the model decided to do
+def log_response(response):
+    choice = response.choices[0]
+    if choice.finish_reason == "tool_calls":
+        for tool_call in choice.message.tool_calls:
+            chat_logger.debug(f"Model calling tool: {tool_call.function.name}")
+            chat_logger.debug(f"Arguments: {tool_call.function.arguments}")
+    else:
+        chat_logger.debug(f"Model response: {choice.message.content}")
+    if response.usage:
+        chat_logger.debug(f"Tokens: {response.usage.total_tokens}")
