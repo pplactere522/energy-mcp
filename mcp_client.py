@@ -104,11 +104,9 @@ class EnergyMCPClient:
 
         self.db_session = None
         self.rag_session = None
-        self.pqwave_session = None
         self.all_tools = []
         self.db_tool_names = []
         self.rag_tool_names = []
-        self.pqwave_tool_names = []
         self._pending_chart = None
         self.total_tokens = 0
         self.total_cost = 0.0
@@ -121,46 +119,34 @@ class EnergyMCPClient:
         rag_server_params = StdioServerParameters(
             command=sys.executable,  # uses the same Python that's running app.py
             args=["servers/server_rag.py"]
-        )
-        pqwave_server_params = StdioServerParameters(
-            command=sys.executable,
-            args=["servers/server_pqwave.py"]
-        )                
+        )          
 
         self._db_cm = stdio_client(db_server_params)
         self._rag_cm = stdio_client(rag_server_params)
-        self._pqwave_cm = stdio_client(pqwave_server_params)
         
         self._db_streams = await self._db_cm.__aenter__()
         self._rag_streams = await self._rag_cm.__aenter__()
-        self._pqwave_streams = await self._pqwave_cm.__aenter__()
 
         read1, write1 = self._db_streams
         read2, write2 = self._rag_streams
-        read3, write3 = self._pqwave_streams
 
         self._db_session_cm = ClientSession(read1, write1)
         self._rag_session_cm = ClientSession(read2, write2)
-        self._pqwave_session_cm = ClientSession(read3, write3)
 
         self.db_session = await self._db_session_cm.__aenter__()
         self.rag_session = await self._rag_session_cm.__aenter__()
-        self.pqwave_session = await self._pqwave_session_cm.__aenter__()
 
         await self.db_session.initialize()
         await self.rag_session.initialize()
-        await self.pqwave_session.initialize()
 
         db_tools = await self.db_session.list_tools()
         rag_tools = await self.rag_session.list_tools()
-        pqwave_tools = await self.pqwave_session.list_tools()
 
         # Add tool name properties
         self.db_tool_names = [t.name for t in db_tools.tools]
         self.rag_tool_names = [t.name for t in rag_tools.tools]
-        self.pqwave_tool_names = [t.name for t in pqwave_tools.tools]
 
-        self.all_tools = LOCAL_TOOLS + self._build_tools(db_tools) + self._build_tools(rag_tools) + self._build_tools(pqwave_tools)
+        self.all_tools = LOCAL_TOOLS + self._build_tools(db_tools) + self._build_tools(rag_tools) 
 
         print(f"Loaded {len(self.all_tools)} tools total:")
         for t in self.all_tools:
@@ -204,12 +190,6 @@ class EnergyMCPClient:
         while response.choices[0].finish_reason == "tool_calls":
             tool_calls = response.choices[0].message.tool_calls
             
-            ##############################################
-            ##############################################
-            ##############################################
-            #messages.append(response.choices[0].message)
-            ##############################################
-            ##############################################
             messages.append({
                 "role": "assistant",
                 "content": response.choices[0].message.content or "",
@@ -298,6 +278,10 @@ class EnergyMCPClient:
                 for msg in item:
                     if isinstance(msg, dict) and "text" in msg:
                         content = strip_messages(msg["text"])
+
+                        if not content:
+                            continue
+
                         # figure out role from position in history
                         idx = recent_history.index(item)
                         role = "user" if idx % 2 == 0 else "assistant"
