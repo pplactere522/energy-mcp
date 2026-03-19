@@ -33,10 +33,24 @@ SYSTEM_PROMPT=f"""You are a helpful customer service assistant for an energy com
         - Never guess dates, use today's date as reference for relative dates like 'yesterday' or 'last week'
         - If no data is found, let the customer know politely      
 
+        When a customer asks about waveform events, power disturbances, sags or swells:
+        - Always call get_trigger_events first to get a list of events and their IDs
+        - Use the event ID from results when calling plot_waveform or analyze_harmonics
+        - Ask the customer which event they want to plot or analyze if there are multiple
+
+        When a customer asks about power quality, THD, or harmonics:
+        - Call get_trigger_events first to find relevant events
+        - Then call analyze_harmonics with the event ID and channel
+        - Ask which channel they want analyzed if not specified (van, vbn, vcn, ia, ib, ic)
+
+        When a customer asks about PQ events, voltage sags/swells, or power quality logs:
+        - Use get_pq_events to retrieve events
+        - Use compare_pq_events when they want to compare two specific events
+
         When a customer asks to see a graph, chart, or plot of their readings:
         - Use get_readings_chart
         - Always ask which field/channel they want before generating a chart if not specified.
-
+        
         Be friendly, concise and professional."""
 
 os.makedirs("downloads", exist_ok=True)
@@ -46,6 +60,7 @@ os.makedirs("downloads", exist_ok=True)
 #     format="%(asctime)s %(message)s"
 # )
 # in mcp_client.py
+os.makedirs("logs", exist_ok=True)
 chat_logger = logging.getLogger("chat")
 chat_logger.setLevel(logging.DEBUG)
 
@@ -89,9 +104,11 @@ class EnergyMCPClient:
 
         self.db_session = None
         self.rag_session = None
+        self.pqwave_session = None
         self.all_tools = []
         self.db_tool_names = []
         self.rag_tool_names = []
+        self.pqwave_tool_names = []
         self._pending_chart = None
         self.total_tokens = 0
         self.total_cost = 0.0
@@ -105,33 +122,45 @@ class EnergyMCPClient:
             command=sys.executable,  # uses the same Python that's running app.py
             args=["servers/server_rag.py"]
         )
+        pqwave_server_params = StdioServerParameters(
+            command=sys.executable,
+            args=["servers/server_pqwave.py"]
+        )                
 
         self._db_cm = stdio_client(db_server_params)
         self._rag_cm = stdio_client(rag_server_params)
-
+        self._pqwave_cm = stdio_client(pqwave_server_params)
+        
         self._db_streams = await self._db_cm.__aenter__()
         self._rag_streams = await self._rag_cm.__aenter__()
+        self._pqwave_streams = await self._pqwave_cm.__aenter__()
 
         read1, write1 = self._db_streams
         read2, write2 = self._rag_streams
+        read3, write3 = self._pqwave_streams
 
         self._db_session_cm = ClientSession(read1, write1)
         self._rag_session_cm = ClientSession(read2, write2)
+        self._pqwave_session_cm = ClientSession(read3, write3)
 
         self.db_session = await self._db_session_cm.__aenter__()
         self.rag_session = await self._rag_session_cm.__aenter__()
+        self.pqwave_session = await self._pqwave_session_cm.__aenter__()
 
         await self.db_session.initialize()
         await self.rag_session.initialize()
+        await self.pqwave_session.initialize()
 
         db_tools = await self.db_session.list_tools()
         rag_tools = await self.rag_session.list_tools()
+        pqwave_tools = await self.pqwave_session.list_tools()
 
         # Add tool name properties
         self.db_tool_names = [t.name for t in db_tools.tools]
         self.rag_tool_names = [t.name for t in rag_tools.tools]
+        self.pqwave_tool_names = [t.name for t in pqwave_tools.tools]
 
-        self.all_tools = LOCAL_TOOLS + self._build_tools(db_tools) + self._build_tools(rag_tools)
+        self.all_tools = LOCAL_TOOLS + self._build_tools(db_tools) + self._build_tools(rag_tools) + self._build_tools(pqwave_tools)
 
         print(f"Loaded {len(self.all_tools)} tools total:")
         for t in self.all_tools:
@@ -159,7 +188,7 @@ class EnergyMCPClient:
 
     async def stream_chat(self, message, history=[]):
         messages = self._build_messages(message, history)
-        
+
         # yield tool status messages during tool loop
         # we need a modified version of _run_rool_loop that yields
         response = self.client.chat.completions.create(
@@ -174,7 +203,18 @@ class EnergyMCPClient:
 
         while response.choices[0].finish_reason == "tool_calls":
             tool_calls = response.choices[0].message.tool_calls
-            messages.append(response.choices[0].message)
+            
+            ##############################################
+            ##############################################
+            ##############################################
+            #messages.append(response.choices[0].message)
+            ##############################################
+            ##############################################
+            messages.append({
+                "role": "assistant",
+                "content": response.choices[0].message.content or "",
+                "tool_calls": response.choices[0].message.tool_calls
+            })
 
             for tool_call in tool_calls:
                 tool_name = tool_call.function.name
@@ -187,8 +227,15 @@ class EnergyMCPClient:
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
-                    "content": result
+                    "content": result or ""
                 })
+
+            print(f"  Sending {len(messages)} messages to API")
+            for i, m in enumerate(messages):
+                if isinstance(m, dict):
+                    print(f"    [{i}] role={m.get('role')} content={str(m.get('content'))[:50] if m.get('content') else 'NULL'}")
+                else:
+                    print(f"    [{i}] type={type(m)} value={str(m)[:50]}")
 
             response = self.client.chat.completions.create(
                 model=self.model,
@@ -288,7 +335,7 @@ class EnergyMCPClient:
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
-                    "content": result
+                    "content": result or ""
                 })
 
             response = self.client.chat.completions.create(
@@ -319,6 +366,8 @@ class EnergyMCPClient:
                     result = content.text
                 elif content.type == "image":
                     self._pending_chart = f"![chart](data:image/png;base64,{content.data})"
+
+            print(f"  [pqwave result: '{result[:50] if result else None}']")                    
             return result            
         elif tool_name in self.rag_tool_names:
             tool_result = await self.rag_session.call_tool(tool_name, tool_args)

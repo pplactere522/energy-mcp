@@ -19,6 +19,7 @@ async def main():
             "What was my max voltage in January?",
             f"What is my average current for {user.UserSet.CURRENT_USER_UID} last month?",
             "How do I read my energy bill?",
+            "show me events where voltage exceeded 130V",
             "Show me a graph of last months Q14 wh",
         ]
     )
