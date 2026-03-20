@@ -343,16 +343,26 @@ class EnergyMCPClient:
             return get_current_datetime()
         elif tool_name in self.db_tool_names:
             tool_result = await self.db_session.call_tool(tool_name, tool_args)
-            #result = tool_result.content[0].text
             result = ""
             for content in tool_result.content:
                 if content.type == "text":
-                    result = content.text
+                    # check if it's a chart response
+                    try:
+                        data = json.loads(content.text)
+                        if "download_url" in data:
+                            # store chart for display but only pass URL to model
+                            self._pending_chart = f"![chart]({data['view_url']})"
+                            result = f"Chart generated. [Download chart]({data['download_url']})"
+                        else:
+                            result = content.text
+                    except json.JSONDecodeError:
+                        result = content.text
                 elif content.type == "image":
-                    self._pending_chart = f"![chart](data:image/png;base64,{content.data})"
+                    # image still available for inline display via _pending_chart
+                    if not self._pending_chart:
+                        self._pending_chart = f"![chart](data:image/png;base64,{content.data})"
+            return result or ""
 
-            print(f"  [pqwave result: '{result[:50] if result else None}']")                    
-            return result            
         elif tool_name in self.rag_tool_names:
             tool_result = await self.rag_session.call_tool(tool_name, tool_args)
             return tool_result.content[0].text

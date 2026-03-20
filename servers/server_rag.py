@@ -6,7 +6,7 @@ import json
 import os
 import logging
 from sentence_transformers import SentenceTransformer
-#npx @modelcontextprotocol/inspector python server_rag.py
+
 server = Server("rag-docs")
 
 chroma_client = chromadb.PersistentClient(path="./db/chroma_db")
@@ -19,33 +19,11 @@ logging.basicConfig(
     level=logging.DEBUG,
     format="%(asctime)s %(message)s"
 )
-## Windows PowerShell
-# Get-Content server_db.log -Wait
 
 @server.list_tools()
 async def list_tools():
     return [
-        types.Tool(
-            name="search_docs",
-            description="""Search internal company documentation and manuals.
-            Use this when a customer asks how something works, has a question
-            about their service, needs help understanding their bill, or asks
-            anything that would be answered by company documentation.""",
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "The search query to find relevant documentation"
-                    },
-                    "num_results": {
-                        "type": "integer",
-                        "description": "Number of results to return, default 3"
-                    }
-                },
-                "required": ["query"]
-            }
-        )
+        get_searchdocs_tool(),
     ]
 
 @server.call_tool()
@@ -53,28 +31,54 @@ async def call_tool(name: str, arguments: dict):
     log_msg(f"Tool called: {name}")
     log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")    
     if name == "search_docs":
-        query = arguments["query"]
-        num_results = arguments.get("num_results", 3)
+        return process_search_docs(arguments)
 
-        # convert query to embedding and search
-        query_embedding = model.encode(query).tolist()
-        results = collection.query(
-            query_embeddings=[query_embedding],
-            n_results=num_results
-        )
+def get_searchdocs_tool() -> types.Tool:
+    return types.Tool(
+        name="search_docs",
+        description="""Search internal company documentation and manuals.
+        Use this when a customer asks how something works, has a question
+        about their service, needs help understanding their bill, or asks
+        anything that would be answered by company documentation.""",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "The search query to find relevant documentation"
+                },
+                "num_results": {
+                    "type": "integer",
+                    "description": "Number of results to return, default 3"
+                }
+            },
+            "required": ["query"]
+        }
+    )
 
-        # format results
-        docs = results["documents"][0]
-        sources = [m["source"] for m in results["metadatas"][0]]
+def process_search_docs(arguments: dict):
+    query = arguments["query"]
+    num_results = arguments.get("num_results", 3)
 
-        response = ""
-        for i, (doc, source) in enumerate(zip(docs, sources)):
-            response += f"[Source: {source}]\n{doc}\n\n"
+    # convert query to embedding and search
+    query_embedding = model.encode(query).tolist()
+    results = collection.query(
+        query_embeddings=[query_embedding],
+        n_results=num_results
+    )
 
-        return [types.TextContent(
-            type="text",
-            text=response if response else "No relevant documentation found."
-        )]
+    # format results
+    docs = results["documents"][0]
+    sources = [m["source"] for m in results["metadatas"][0]]
+
+    response = ""
+    for i, (doc, source) in enumerate(zip(docs, sources)):
+        response += f"[Source: {source}]\n{doc}\n\n"
+
+    return [types.TextContent(
+        type="text",
+        text=response if response else "No relevant documentation found."
+    )]
 
 def log_msg(msg: str):
     logging.debug(msg)

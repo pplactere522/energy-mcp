@@ -75,6 +75,12 @@ Energy Assistant
 Type 'quit' to exit
 ```
 
+
+## Windows PowerShell to view logs in real time
+```PowerShell
+Get-Content server_db.log -Wait
+```
+
 **Example questions to try:**
 - `What was the max voltage for cust_001 in January?`
 - `What was the average current for cust_002 last month?`
@@ -131,3 +137,8 @@ taskkill /F /IM python.exe   # Windows
 ```
 
 **Model returns wrong dates** — the system prompt includes today's date automatically. If dates are still wrong try a larger model like `qwen2.5:14b`.
+
+# Run server inspector
+- npx @modelcontextprotocol/inspector python server_db.py
+- npx @modelcontextprotocol/inspector python server_rag.py
+
