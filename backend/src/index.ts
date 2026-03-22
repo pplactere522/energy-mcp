@@ -61,6 +61,34 @@ async function authenticate(request: any, reply: any) {
     }
 }
 
+async function authenticateRequest(request: any, reply: any): Promise<boolean> {
+    const authHeader = request.headers.authorization;
+    
+    let token: string | undefined;
+    
+    if (authHeader?.startsWith('Bearer ')) {
+        token = authHeader.replace('Bearer ', '');
+    } else {
+        const query = request.query as { token?: string };
+        token = query.token;
+    }
+
+    if (!token) {
+        reply.status(401).send({ error: 'Not authenticated' });
+        return false;
+    }
+
+    try {
+        const decoded = app.jwt.verify(token);
+        request.user = decoded;
+        return true;
+    } catch (err) {
+        console.log('JWT verify error:', err);
+        reply.status(401).send({ error: 'Invalid token' });
+        return false;
+    }
+}
+
 // ─────────────────────────────────────────────
 // Startup
 // ─────────────────────────────────────────────
@@ -137,7 +165,9 @@ app.post('/chat', { preHandler: authenticate }, async (request, reply) => {
 });
 
 // GET /charts/:filename  (download)
-app.get('/charts/:filename', { preHandler: authenticate }, async (request, reply) => {
+app.get('/charts/:filename', async (request, reply) => {
+    if (!await authenticateRequest(request, reply)) return;
+
     const { filename } = request.params as { filename: string };
     const filepath = `downloads/${filename}`;
 
@@ -154,7 +184,9 @@ app.get('/charts/:filename', { preHandler: authenticate }, async (request, reply
 });
 
 // GET /charts/:filename/view  (inline)
-app.get('/charts/:filename/view', { preHandler: authenticate }, async (request, reply) => {
+app.get('/charts/:filename/view', async (request, reply) => {
+    if (!await authenticateRequest(request, reply)) return;
+    
     const { filename } = request.params as { filename: string };
     const filepath = `downloads/${filename}`;
 
