@@ -1,0 +1,76 @@
+const API_URL = 'http://localhost:8000';
+
+let authToken: string | null = null;
+
+export function setToken(token: string){
+    authToken = token;
+    localStorage.setItem('token', token)
+}
+
+export function getToken(): string | null {
+    if(!authToken){
+        authToken = localStorage.getItem("token");
+    }
+    return authToken;
+}
+
+export function clearToken(){
+    authToken = null;
+    localStorage.removeItem('token')
+}
+
+export async function login(username: string, password: string) {
+    const response = await fetch(`${API_URL}/auth/login`, {
+        method: "POST",
+        headers: { 'Content-Type': 'application/json'},
+        body: JSON.stringify({ username, password })
+    });
+    if(!response.ok) throw new Error('Invalid username or password');
+
+    const data = await response.json();
+    setToken(data.token);
+    return data;
+}
+
+export async function* streamChat(message: string, history: any[]) {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const response = await fetch(`${API_URL}/chat`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ message, history })
+    });
+
+    if (!response.ok) throw new Error('Chat request failed');
+    if (!response.body) throw new Error('No response body');
+    
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+            if (line.startsWith('data: ')) {
+                const data = line.replace('data: ', '').trim();
+                if (data === '[DONE]') return;
+                try {
+                    const parsed = JSON.parse(data);
+                    if (parsed.chunk) yield parsed.chunk;
+                } catch {
+                    // skip malformed chunks
+                }
+            }
+        }
+    }
+}

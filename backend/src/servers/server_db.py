@@ -529,31 +529,25 @@ def process_get_readings_chart(arguments: dict):
     plt.xticks(rotation=45)
     plt.tight_layout()
 
-    # save to file
-    os.makedirs("downloads", exist_ok=True)
-    ts_str    = datetime.now().strftime("%Y%m%d_%H%M%S")
     field_str = "multi" if len(fields) > 1 else fields[0].replace('.', '_')
-    filename  = f"downloads/chart_{uid}_{field_str}_{ts_str}.png"
-    plt.savefig(filename, dpi=150, bbox_inches="tight")
-
-    # encode as base64 for Gradio
-    buf = io.BytesIO()
-    plt.savefig(buf, format="png", dpi=150, bbox_inches="tight")
-    buf.seek(0)
-    img_base64 = base64.b64encode(buf.read()).decode("utf-8")
-    plt.close()
-
+    filename, img_base64, chart_url, view_url = build_image_response(fig, f"chart_{field_str}", uid)
+    
     return [
         types.TextContent(
             type="text",
-            text=f"Chart generated and saved as {filename}"
+            text=json.dumps({
+                "message": f"Chart generated for {uid}",
+                "download_url": chart_url,
+                "view_url": view_url,
+                "filename": filename
+            })
         ),
         types.ImageContent(
             type="image",
             data=img_base64,
-            mimeType="image/png"
+            mimeType="image/png"            
         )
-    ]    
+    ]
 
 def process_get_trigger_events(arguments: dict) -> types.TextContent:
     conn = get_db()
@@ -1012,8 +1006,8 @@ def build_image_response(fig, filename_prefix, uid):
     plt.close()
 
     # local url - swap for S3 URL in production
-    chart_url = f"http://localhost:8001/charts/{filename}"
-    view_url  = f"http://localhost:8001/charts/{filename}/view"
+    chart_url = f"http://localhost:8000/charts/{filename}"
+    view_url  = f"http://localhost:8000/charts/{filename}/view"
    
     return filename, img_base64, chart_url, view_url
 

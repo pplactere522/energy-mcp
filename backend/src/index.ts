@@ -1,0 +1,179 @@
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import cors from '@fastify/cors';
+import jwt from '@fastify/jwt';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import * as dotenv from 'dotenv';
+import { EnergyMCPClient } from './mcpClient.js';
+
+dotenv.config();
+
+const app = Fastify({
+    logger: true,
+    pluginTimeout: 60000  //60 seconds
+});
+
+const client = new EnergyMCPClient();
+
+// ─────────────────────────────────────────────
+// Fake users — simulates MySQL customer table
+// ─────────────────────────────────────────────
+const FAKE_USERS: Record<string, { password: string; uid: string; name: string; devices: string[] }> = {
+    pete: { password: '123', uid: 'u001', name: 'Pete',  devices: ['dev001', 'dev002'] },
+    tania: { password: '123', uid: 'u002', name: 'Tania',  devices: ['dev003'] },
+    sophia: { password: '123', uid: 'u003', name: 'Sophia',  devices: ['dev004'] },
+    gabriella: { password: '123', uid: 'u004', name: 'Gabriella',  devices: ['dev005'] }
+};
+
+// ─────────────────────────────────────────────
+// Plugins
+// ─────────────────────────────────────────────
+// await app.register(cors, { origin: '*' });
+// must be registered BEFORE routes
+await app.register(cors, { 
+    origin: true,  // allow all origins in development
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization']
+});
+
+await app.register(jwt, { secret: process.env.JWT_SECRET || 'dev-secret-change-in-production' });
+
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+await app.register(fastifyStatic, {
+    root: path.join(__dirname, '..', 'downloads'),
+    prefix: '/charts/'
+});
+
+// ─────────────────────────────────────────────
+// Auth helper
+// ─────────────────────────────────────────────
+async function authenticate(request: any, reply: any) {
+    try {
+        await request.jwtVerify();
+    } catch {
+        reply.status(401).send({ error: 'Not authenticated' });
+    }
+}
+
+// ─────────────────────────────────────────────
+// Startup
+// ─────────────────────────────────────────────
+app.addHook('onReady', async () => {
+    await client.initialize();
+    console.log('MCP client ready');
+});
+
+// ─────────────────────────────────────────────
+// Routes
+// ─────────────────────────────────────────────
+
+// POST /auth/login
+app.post('/auth/login', async (request, reply) => {
+    const { username, password } = request.body as { username: string; password: string };
+    const user = FAKE_USERS[username?.toLowerCase()];
+
+    if (!user || user.password !== password) {
+        return reply.status(401).send({ error: 'Invalid username or password' });
+    }
+
+    const token = app.jwt.sign(
+        { username, uid: user.uid },
+        { expiresIn: '24h' }
+    );
+
+    return { token, name: user.name, uid: user.uid, devices: user.devices };
+});
+
+// GET /auth/me
+app.get('/auth/me', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { username: string; uid: string };
+    const userData = FAKE_USERS[user.username];
+    return {
+        username: user.username,
+        uid: user.uid,
+        name: userData?.name,
+        devices: userData?.devices || []
+    };
+});
+
+// GET /devices
+app.get('/devices', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { username: string; uid: string };
+    const userData = FAKE_USERS[user.username];
+    return { devices: userData?.devices || [] };
+});
+
+// POST /chat  (streaming SSE)
+app.post('/chat', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { username: string; uid: string };
+    const { message, history = [] } = request.body as { message: string; history: any[] };
+
+    reply.raw.setHeader('Access-Control-Allow-Origin', '*');
+    reply.raw.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');    
+    reply.raw.setHeader('Content-Type', 'text/event-stream');
+    reply.raw.setHeader('Cache-Control', 'no-cache');
+    reply.raw.setHeader('X-Accel-Buffering', 'no');
+    reply.raw.setHeader('Connection', 'keep-alive');
+
+    try {
+        for await (const chunk of client.streamChat(message, history, user.uid)) {
+            reply.raw.write(`data: ${JSON.stringify({ chunk })}\n\n`);
+        }
+    } catch (err) {
+        console.error('Stream error:', err);
+        reply.raw.write(`data: ${JSON.stringify({ error: 'Stream failed' })}\n\n`);
+    } finally {
+        reply.raw.write('data: [DONE]\n\n');
+        reply.raw.end();
+    }
+
+    return reply;
+});
+
+// GET /charts/:filename  (download)
+app.get('/charts/:filename', { preHandler: authenticate }, async (request, reply) => {
+    const { filename } = request.params as { filename: string };
+    const filepath = `downloads/${filename}`;
+
+    try {
+        const fs = await import('fs');
+        if (!fs.existsSync(filepath)) {
+            return reply.status(404).send({ error: 'Chart not found' });
+        }
+        reply.header('Content-Disposition', `attachment; filename=${filename}`);
+        return reply.sendFile(filename, 'downloads');
+    } catch {
+        return reply.status(404).send({ error: 'Chart not found' });
+    }
+});
+
+// GET /charts/:filename/view  (inline)
+app.get('/charts/:filename/view', { preHandler: authenticate }, async (request, reply) => {
+    const { filename } = request.params as { filename: string };
+    const filepath = `downloads/${filename}`;
+
+    const fs = await import('fs');
+    if (!fs.existsSync(filepath)) {
+        return reply.status(404).send({ error: 'Chart not found' });
+    }
+
+    const stream = fs.createReadStream(filepath);
+    return reply.type('image/png').send(stream);
+});
+
+// ─────────────────────────────────────────────
+// Start server
+// ─────────────────────────────────────────────
+try {
+    await app.listen({ port: 8000, host: '0.0.0.0' });
+    console.log('Server running at http://localhost:8000');
+} catch (err) {
+    app.log.error(err);
+    process.exit(1);
+}
