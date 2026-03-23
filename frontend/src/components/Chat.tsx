@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { streamChat, clearToken } from '../api';
+import { getDownloadUrl } from '../api';
 
 interface Message {
     role: 'user' | 'assistant';
@@ -107,8 +108,11 @@ function renderContent(content: string) {
 
             {downloadMatch && (
                 <div className="mt-1">
+                    <a href={getDownloadUrl(downloadMatch[1])} download target="_blank" rel="noreferrer"
+                        className="inline-flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 transition-colors underline decoration-blue-400/30 underline-offset-4">
+                        📥 Download chart
+                    </a>                    
                     <a 
-                        // FIXED: Changed index from [2] to [1]
                         href={downloadMatch[1]} 
                         download 
                         target="_blank" 
@@ -149,7 +153,10 @@ return (
                         {[
                             "What was my max voltage last week?",
                             "Show me a chart of my voltage AN for January",
-                            "Did I have any sag events this month?"
+                            "Did I have any sag events this month?",
+                            "Did I have any PF anomalies last month?",
+                            "Tell me about the features supported with EnergyPQA.com?",
+                            "Tell me about the features supported with CommunicatorPQA Suite?"
                         ].map(example => (
                             <button
                                 key={example}

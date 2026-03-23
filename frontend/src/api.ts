@@ -74,3 +74,8 @@ export async function* streamChat(message: string, history: any[]) {
         }
     }
 }
+
+export function getDownloadUrl(url: string): string {
+    const token = getToken();
+    return token ? `${url}?token=${token}` : url;
+}

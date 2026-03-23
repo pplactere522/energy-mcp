@@ -1,5 +1,5 @@
 import sqlite3
-conn = sqlite3.connect("db/readings.db")
+conn = sqlite3.connect("backend/db/readings.db")
 cursor = conn.cursor()
 
 # check table structure
@@ -15,3 +15,13 @@ for row in cursor.fetchall():
     print(row)
 
 conn.close()
+
+
+# import sqlite3
+# conn = sqlite3.connect('db/readings.db')
+# cursor = conn.cursor()
+# cursor.execute("SELECT name, sql FROM sqlite_master WHERE type='index'")
+# for row in cursor.fetchall():
+#     print(row)
+
+# conn.close()

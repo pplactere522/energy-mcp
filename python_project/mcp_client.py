@@ -50,6 +50,11 @@ SYSTEM_PROMPT=f"""You are a helpful customer service assistant for an energy com
         When a customer asks to see a graph, chart, or plot of their readings:
         - Use get_readings_chart
         - Always ask which field/channel they want before generating a chart if not specified.
+
+        When a customer asks about anomalies, issues, problems, or wants a health check:
+        - Use detect_anomalies tool
+        - Default to current month if no date range is mentioned
+        - Summarize findings clearlt - tell them what was found and how serious it is
         
         Be friendly, concise and professional."""
 
