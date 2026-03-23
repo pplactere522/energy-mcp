@@ -49,6 +49,11 @@ When a customer asks to see a graph, chart, or plot of their readings:
 - Use get_readings_chart
 - Always ask which field/channel they want before generating a chart if not specified.
 
+When a customer asks for a report, export, or summary of their data:
+- Use generate_report tool
+- Always ask for date range if not provided
+- Return the download link clearly
+
 Be friendly, concise and professional.`;
 
 interface Message {
@@ -270,8 +275,11 @@ export class EnergyMCPClient {
                     try {
                         const data = JSON.parse(content.text);
                         if (data.download_url) {
-                            // this.pendingChart = `![chart](${data.view_url})`;
-                            textResult = `Chart generated. [Download chart](${data.download_url})`;
+                            if(data.filename?.endWith('.csv') || data.filename?.endWith('.pdf')){
+                                textResult = `Report generated. [Download Report](${data.download_url})`;
+                            } else {
+                                textResult = `Chart generated. [Download Chart](${data.download_url})`;
+                            }
                         } else {
                             textResult = content.text;
                         }
@@ -283,7 +291,6 @@ export class EnergyMCPClient {
                 } else if (content.type === 'image') {// && !this.pendingChart) {
 
                     imageData = content.data;
-                    //this.pendingChart = `![chart](data:image/png;base64,${content.data})`;
                 }
             }
 

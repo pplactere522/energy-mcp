@@ -2,15 +2,25 @@ import sqlite3
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp import types
-import matplotlib
-import matplotlib.pyplot as plt
-import matplotlib.dates as mdates
 import base64
 import logging
 import json
 import io
 from datetime import datetime
 import os
+import csv
+import matplotlib
+matplotlib.use("Agg")    
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates       
+from matplotlib.patches import Patch
+import matplotlib.gridspec as gridspec
+import matplotlib.font_manager
+matplotlib.font_manager._load_fontmanager(try_read_cache=True)  # use cache
+plt.rcParams['font.family'] = 'DejaVu Sans'  # use built-in font, no scanning
+
+logging.getLogger('matplotlib.font_manager').setLevel(logging.ERROR)
+import numpy as np
 #npx @modelcontextprotocol/inspector python server_db.py
 
 # create downloads folder if it doesn't exist
@@ -49,7 +59,8 @@ async def list_tools():
         get_analyze_harm_tool(),
         get_pqevents_tool(),
         get_compare_pqevents_tool(),
-        get_detect_anomonly_tool()
+        get_detect_anomonly_tool(),
+        get_reportgen_tool(),
     ]
 
 # ─────────────────────────────────────────────
@@ -87,6 +98,8 @@ async def call_tool(name: str, arguments: dict):
         return process_compare_pqevents(arguments) 
     elif name == "detect_anomalies":
         return process_detect_anomalies(arguments)
+    elif name == "generate_report":
+        return process_genreport(arguments)
     
 def get_query_readings_tool() -> types.Tool:
     return types.Tool(
@@ -389,6 +402,37 @@ def get_detect_anomonly_tool() -> types.Tool:
                 }
             },
             "required": ["uid"]
+        }
+    )
+
+def get_reportgen_tool() -> types.Tool:
+    return types.Tool(
+        name="generate_report",
+        description="""Generate a CSV report for a customer covering their electrical readings.
+        Includes max/min/avg for all channels, anomaly summary, PQ events and waveform events.
+        Use this when a customer asks for a report, summary, or export of their data.
+        Returns a download link for the CSV file.""",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "Customer UID e.g. u001"
+                },
+                "device_id": {
+                    "type": "string",
+                    "description": "Device/meter ID. Optional."
+                },
+                "date_from": {
+                    "type": "string",
+                    "description": "Start date YYYY-MM-DD"
+                },
+                "date_to": {
+                    "type": "string",
+                    "description": "End date YYYY-MM-DD"
+                }
+            },
+            "required": ["uid", "date_from", "date_to"]
         }
     )
 
@@ -783,7 +827,7 @@ def process_plot_waveform(arguments:dict):
         )
     ]    
 
-def process_analyze_harmonics(arguments:dict):
+def process_analyze_harmonics(arguments:dict):    
     channel = arguments["channel"].lower()
     valid_channels = ["van", "vbn", "vcn", "ia", "ib", "ic"]
 
@@ -894,7 +938,6 @@ def process_analyze_harmonics(arguments:dict):
     ax.grid(True, alpha=0.3, axis="y")
 
     # legend for color coding
-    from matplotlib.patches import Patch
     legend_elements = [
         Patch(facecolor="#dc2626", label="> 5% (significant)"),
         Patch(facecolor="#d97706", label="2-5% (moderate)"),
@@ -930,7 +973,7 @@ def process_analyze_harmonics(arguments:dict):
 def process_compare_pqevents(arguments:dict):
     conn   = get_db()
     cursor = conn.cursor()
-
+ 
     results = []
     for event_id in [arguments["event_id_1"], arguments["event_id_2"]]:
         cursor.execute("""
@@ -1165,6 +1208,183 @@ def process_detect_anomalies(arguments):
         })
     )]
         
+def process_genreport(arguments):
+    uid       = arguments["uid"]
+    device_id = arguments.get("device_id")
+    date_from = arguments["date_from"]
+    date_to   = arguments["date_to"]
+
+    if len(date_from) == 10:
+        date_from += " 00:00:00"
+    if len(date_to) == 10:
+        date_to += " 23:59:59"
+
+    conn   = sqlite3.connect("db/readings.db")
+    cursor = conn.cursor()
+
+    base_filter = "uid = ? AND timestamp >= ? AND timestamp <= ? AND measurement = 'load_short'"
+    base_params = [uid, date_from, date_to]
+
+    if device_id:
+        base_filter += " AND device_id = ?"
+        base_params.append(device_id)
+
+    os.makedirs("downloads", exist_ok=True)
+    ts       = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"report_{uid}_{ts}.csv"
+    filepath = f"downloads/{filename}"
+
+    with open(filepath, "w", newline="") as f:
+        writer = csv.writer(f)
+
+        # ─────────────────────────────────────
+        # Section 1 — Channel summary
+        # ─────────────────────────────────────
+        writer.writerow(["CHANNEL SUMMARY"])
+        writer.writerow([f"Period: {date_from} to {date_to}"])
+        writer.writerow([])
+        writer.writerow(["Field", "Min", "Max", "Average", "Count"])
+
+        cursor.execute(f"""
+            SELECT field, MIN(value), MAX(value), AVG(value), COUNT(*)
+            FROM histlog
+            WHERE {base_filter}
+            GROUP BY field
+            ORDER BY field
+        """, base_params)
+
+        for row in cursor.fetchall():
+            writer.writerow([
+                row[0],
+                round(row[1], 4),
+                round(row[2], 4),
+                round(row[3], 4),
+                row[4]
+            ])
+
+        # ─────────────────────────────────────
+        # Section 2 — Anomaly summary
+        # ─────────────────────────────────────
+        writer.writerow([])
+        writer.writerow(["ANOMALY SUMMARY"])
+        writer.writerow([])
+        writer.writerow(["Type", "Field", "Details"])
+
+        # voltage out of range
+        for phase in ["readings.voltage.an", "readings.voltage.bn", "readings.voltage.cn"]:
+            cursor.execute(f"""
+                SELECT COUNT(*), MIN(value), MAX(value)
+                FROM histlog
+                WHERE {base_filter} AND field = ? AND (value < 108 OR value > 132)
+            """, base_params + [phase])
+            row = cursor.fetchone()
+            if row and row[0] > 0:
+                writer.writerow(["Voltage out of range", phase, 
+                    f"{row[0]} readings | min: {round(row[1],2)}V | max: {round(row[2],2)}V"])
+
+        # low power factor
+        for phase in ["readings.powerfactor.a", "readings.powerfactor.b", "readings.powerfactor.c"]:
+            cursor.execute(f"""
+                SELECT AVG(value), MIN(value), COUNT(*)
+                FROM histlog
+                WHERE {base_filter} AND field = ? AND value < 0.90
+            """, base_params + [phase])
+            row = cursor.fetchone()
+            if row and row[2] > 0:
+                writer.writerow(["Low power factor", phase,
+                    f"{row[2]} readings below 0.90 | avg: {round(row[0],4)} | min: {round(row[1],4)}"])
+
+        # current spikes
+        for phase in ["readings.current.a", "readings.current.b", "readings.current.c"]:
+            cursor.execute(f"""
+                SELECT AVG(value), SQRT(AVG(value*value) - AVG(value)*AVG(value))
+                FROM histlog WHERE {base_filter} AND field = ?
+            """, base_params + [phase])
+            stats = cursor.fetchone()
+            if stats and stats[0]:
+                threshold = stats[0] + (3 * (stats[1] or 0))
+                cursor.execute(f"""
+                    SELECT COUNT(*), MAX(value) FROM histlog
+                    WHERE {base_filter} AND field = ? AND value > ?
+                """, base_params + [phase, threshold])
+                spikes = cursor.fetchone()
+                if spikes and spikes[0] > 0:
+                    writer.writerow(["Current spike", phase,
+                        f"{spikes[0]} spikes | max: {round(spikes[1],2)}A | threshold: {round(threshold,2)}A"])
+
+        # ─────────────────────────────────────
+        # Section 3 — PQ events
+        # ─────────────────────────────────────
+        writer.writerow([])
+        writer.writerow(["PQ EVENTS"])
+        writer.writerow([])
+        writer.writerow(["ID", "Device", "Start Time", "Duration (ms)", "Exception Type", "Exception %", "Threshold"])
+
+        pq_filter = "uid = ? AND start_time >= ? AND start_time <= ?"
+        pq_params = [uid, date_from, date_to]
+        if device_id:
+            pq_filter += " AND device_id = ?"
+            pq_params.append(device_id)
+
+        cursor.execute(f"""
+            SELECT id, device_id, start_time, duration, exception_type, exception_percent, pq_threshold
+            FROM pq_log
+            WHERE {pq_filter}
+            ORDER BY start_time
+        """, pq_params)
+
+        pq_rows = cursor.fetchall()
+        if pq_rows:
+            for row in pq_rows:
+                writer.writerow(list(row))
+        else:
+            writer.writerow(["No PQ events in this period"])
+
+        # ─────────────────────────────────────
+        # Section 4 — Waveform events
+        # ─────────────────────────────────────
+        writer.writerow([])
+        writer.writerow(["WAVEFORM EVENTS"])
+        writer.writerow([])
+        writer.writerow(["ID", "Device", "Trigger Type", "Trigger Time", "Duration (ms)", "Sample Rate", 
+                         "RMS VAN", "RMS VBN", "RMS VCN", "RMS IA", "RMS IB", "RMS IC"])
+
+        wave_filter = "uid = ? AND start_time >= ? AND start_time <= ?"
+        wave_params = [uid, date_from, date_to]
+        if device_id:
+            wave_filter += " AND device_id = ?"
+            wave_params.append(device_id)
+
+        cursor.execute(f"""
+            SELECT id, device_id, trigger_type, trigger_time, duration, sample_rate,
+                   rms_van, rms_vbn, rms_vcn, rms_ia, rms_ib, rms_ic
+            FROM wave_log
+            WHERE {wave_filter}
+            ORDER BY start_time
+        """, wave_params)
+
+        wave_rows = cursor.fetchall()
+        if wave_rows:
+            for row in wave_rows:
+                writer.writerow(list(row))
+        else:
+            writer.writerow(["No waveform events in this period"])
+
+    conn.close()
+
+    report_url = f"http://localhost:8000/reports/{filename}"
+    log_msg(f"Report generated: {filepath}")
+
+    return [types.TextContent(
+        type="text",
+        text=json.dumps({
+            "message": f"Report generated for {uid} from {date_from} to {date_to}",
+            "filename": filename,
+            "download_url": report_url,
+            "sections": ["Channel summary", "Anomaly summary", "PQ events", "Waveform events"]
+        })
+    )]
+
 def get_db():
     """Get a database connection"""
     return sqlite3.connect("db/readings.db")
@@ -1185,7 +1405,7 @@ def apply_date_filters(query, params, arguments):
         params.append(date_to)
     return query, params
 
-def build_image_response(fig, filename_prefix, uid):
+def build_image_response(fig, filename_prefix, uid): 
     """Save chart to file and encode as base64 — reused by all chart tools"""
     os.makedirs("downloads", exist_ok=True)
     ts       = datetime.now().strftime("%Y%m%d_%H%M%S")

@@ -199,6 +199,22 @@ app.get('/charts/:filename/view', async (request, reply) => {
     return reply.type('image/png').send(stream);
 });
 
+app.get('/reports/:filename', async (request, reply) => {
+    if (!await authenticateRequest(request, reply)) return;
+    
+    const { filename } = request.params as { filename: string };
+    const filepath = `downloads/${filename}`;
+    
+    const fs = await import('fs');
+    if (!fs.existsSync(filepath)) {
+        return reply.status(404).send({ error: 'Report not found' });
+    }
+
+    reply.header('Content-Disposition', `attachment; filename=${filename}`);
+    const stream = fs.createReadStream(filepath);
+    return reply.type('text/csv').send(stream);
+});
+
 // ─────────────────────────────────────────────
 // Start server
 // ─────────────────────────────────────────────

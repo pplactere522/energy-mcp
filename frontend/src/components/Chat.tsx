@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { streamChat, clearToken } from '../api';
+import { streamChat, clearToken, getToken } from '../api';
 import { getDownloadUrl } from '../api';
 
 interface Message {
@@ -81,8 +81,7 @@ export default function Chat({ user, onLogout }: ChatProps) {
 function renderContent(content: string) {
     // 1. Define Regexes once (added 'i' flag for case-insensitivity)
     const imageRegex = /!\[chart\]\(([\s\S]+?)\)/i;
-    const downloadRegex = /\[Download [cC]hart\]\((https?:\/\/[^)]+)\)/i;
-
+    const downloadRegex = /\[([^\]]*[Dd]ownload[^\]]*)\]\s*\(\s*(https?:\/\/[^)]+)\s*\)/is;
     const imageMatch = content.match(imageRegex);
     const downloadMatch = content.match(downloadRegex);
 
@@ -93,7 +92,7 @@ function renderContent(content: string) {
         // This regex cleans up triple newlines left behind after stripping
         .replace(/\n{3,}/g, '\n\n') 
         .trim();
-        
+       
     return (
         <div className="flex flex-col gap-3">
             {text && <p className="whitespace-pre-wrap leading-relaxed">{text}</p>}
@@ -105,21 +104,13 @@ function renderContent(content: string) {
                     className="rounded-xl max-w-full border border-slate-600 block h-auto" 
                 />
             )}
-
+            
             {downloadMatch && (
                 <div className="mt-1">
-                    <a href={getDownloadUrl(downloadMatch[1])} download target="_blank" rel="noreferrer"
+                    <a href={getDownloadUrl(downloadMatch[2])} 
+                        download target="_blank" rel="noreferrer"
                         className="inline-flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 transition-colors underline decoration-blue-400/30 underline-offset-4">
-                        📥 Download chart
-                    </a>                    
-                    <a 
-                        href={downloadMatch[1]} 
-                        download 
-                        target="_blank" 
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-2 text-sm text-blue-400 hover:text-blue-300 transition-colors underline decoration-blue-400/30 underline-offset-4"
-                    >
-                        📥 Download chart
+                        📥 {downloadMatch[1]}
                     </a>
                 </div>
             )}
