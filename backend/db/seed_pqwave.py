@@ -4,7 +4,7 @@ import random
 import numpy as np
 from datetime import datetime, timedelta
 
-conn = sqlite3.connect("db/readings.db")
+conn = sqlite3.connect("readings.db")
 cursor = conn.cursor()
 
 cursor.execute("DROP TABLE IF EXISTS wave_log")
@@ -50,6 +50,15 @@ cursor.execute("""
     )
 """)
 
+cursor.execute("CREATE INDEX idx_wavelog_uid_device ON wave_log(uid, device_id)")
+cursor.execute("CREATE INDEX idx_wavelog_start_time ON wave_log(start_time)")
+cursor.execute("CREATE INDEX idx_wavelog_trigger_type ON wave_log(trigger_type)")
+
+cursor.execute("CREATE INDEX idx_pqlog_uid_device ON pq_log(uid, device_id)")
+cursor.execute("CREATE INDEX idx_pqlog_start_time ON pq_log(start_time)")
+cursor.execute("CREATE INDEX idx_pqlog_exception_type ON pq_log(exception_type)")
+
+
 def generate_waveform(samples_per_cycle, frequency, amplitude, phase_offset=0, 
                       distortion=0.05, event_type=None, event_start=None, event_end=None):
     """Generate a realistic waveform with optional distortion and event"""
@@ -78,21 +87,21 @@ def generate_waveform(samples_per_cycle, frequency, amplitude, phase_offset=0,
 def calculate_rms(samples):
     return round(float(np.sqrt(np.mean(np.array(samples) ** 2))), 4)
 
-uids       = ["u001", "u002", "u003"]
-device_ids = {"u001": ["dev001", "dev002"], "u002": ["dev003"], "u003": ["dev004"]}
+uids       = ["u001", "u002", "u003", "u004"]
+device_ids = {"u001": ["dev001", "dev002"], "u002": ["dev003"], "u003": ["dev004"], "u004": ["dev005"]}
 trigger_types   = ["threshold", "manual", "digital"]
 exception_types = ["sag", "swell", "interruption", "overvoltage", "undervoltage"]
 sample_rates    = [64, 128, 256]
 frequency       = 60.0
 
-start_date = datetime(2026, 1, 1)
+start_date = datetime(2022, 1, 1)
 
 print("Seeding wave_log and pq_log...")
 
 wave_count = 0
 pq_count   = 0
 
-for day in range(90):
+for day in range(1540):
     current_date = start_date + timedelta(days=day)
     
     for uid in uids:

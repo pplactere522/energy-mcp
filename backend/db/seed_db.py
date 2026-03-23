@@ -2,7 +2,7 @@ import sqlite3
 import random
 from datetime import datetime, timedelta
 
-conn = sqlite3.connect("db/readings.db")
+conn = sqlite3.connect("readings.db")
 cursor = conn.cursor()
 
 cursor.execute("DROP TABLE IF EXISTS histlog")
@@ -10,6 +10,7 @@ cursor.execute("""
     CREATE TABLE histlog (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         uid TEXT,
+        device_id TEXT,
         field TEXT,
         measurement TEXT,
         dst INTEGER,
@@ -18,9 +19,16 @@ cursor.execute("""
     )
 """)
 
-uids = ["u001", "u002", "u003"]
+# the three fields you always filter on
+cursor.execute("CREATE INDEX idx_histlog_uid_device_field_ts ON histlog(uid, device_id, field, timestamp)")
+cursor.execute("CREATE INDEX idx_histlog_timestamp ON histlog(timestamp)")
+cursor.execute("CREATE INDEX idx_histlog_measurement ON histlog(measurement)")
 
-measurement_types = ["load_short", "load_long"]
+
+uids = ["u001", "u002", "u003"]
+device_ids = {"u001": ["dev001", "dev002"], "u002": ["dev003"], "u003": ["dev004"], "u004": ["dev005"]}
+
+measurement_types = ["load_short"]
 
 fields = {
     "readings.voltage.an":    (118, 245),
@@ -53,7 +61,7 @@ fields = {
     "pulse.input.8":          (0, 1),
 }
 
-start = datetime(2026, 1, 1, 0, 0, 0)
+start = datetime(2022, 1, 1, 0, 0, 0)
 end   = datetime(2026, 3, 31, 23, 45, 0)
 
 print("Seeding database...")
@@ -65,14 +73,15 @@ while current_time <= end:
     dst = 1 if current_time.month == 3 and current_time.day >= 8 else 0
 
     for uid in uids:
-        for measurement in measurement_types:
-            for field, (low, high) in fields.items():
-                value = round(random.uniform(low, high), 4)
-                cursor.execute(
-                    "INSERT INTO histlog (uid, field, measurement, dst, value, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
-                    (uid, field, measurement, dst, value, ts)
-                )
-                row_count += 1
+        for device_id in device_ids[uid]:
+            for measurement in measurement_types:
+                for field, (low, high) in fields.items():
+                    value = round(random.uniform(low, high), 4)
+                    cursor.execute(
+                        "INSERT INTO histlog (uid, device_id, field, measurement, dst, value, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (uid, device_id, field, measurement, dst, value, ts)
+                    )
+                    row_count += 1
 
     current_time += timedelta(minutes=15)
 conn.commit()

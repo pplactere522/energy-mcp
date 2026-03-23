@@ -2,6 +2,8 @@ import OpenAI from 'openai';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import * as dotenv from 'dotenv';
+import { consoleLogger, chatLogger } from './logging/logger';
+
 interface ToolCall {
     id: string;
     function: {
@@ -136,12 +138,122 @@ export class EnergyMCPClient {
             ...buildTools(ragToolsResult.tools)
         ];
 
-        console.log(`Loaded ${this.allTools.length} tools:`);
-        this.allTools.forEach(t => console.log(`  - ${t.function.name}`));
+        consoleLogger.info(`MCP client - ${this.allTools.length} tools loaded`);
+
+        consoleLogger.info(`MCP client initialized — ${this.allTools.length} tools loaded`);
+        chatLogger.debug(`Server started — model: ${this.model} | OpenAI: ${USE_OPENAI}`);
+        this.allTools.forEach(t => chatLogger.debug(`  Tool registered: ${t.function.name}`));        
     }
 
+    async *streamChat(message: string, history: any[], uid: string): AsyncGenerator<string> {
+        this.pendingChart = null;  // ← reset at start of every new request
+
+        chatLogger.debug(`${'='.repeat(60)}`);
+        chatLogger.debug(`New conversation turn — uid: ${uid}`);
+        chatLogger.debug(`User: ${message}`);
+        chatLogger.debug(`History length: ${history.length}`);
+                
+        const messages = this.buildMessages(message, history, uid);
+
+        chatLogger.debug(`System prompt injected, total messages: ${messages.length}`);
+
+        let response = await this.openaiClient.chat.completions.create({
+            model: this.model,
+            messages: messages as any,
+            tools: this.allTools as any
+        });
+
+        chatLogger.debug(`Initial response — finish_reason: ${response.choices[0].finish_reason}`);
+        if (response.usage) this.trackUsage(response.usage);
+
+        let toolCallCount = 0;
+
+        while (response.choices[0].finish_reason === 'tool_calls') {
+            //const toolCalls = response.choices[0].message.tool_calls || [];
+            const toolCalls = (response.choices[0].message.tool_calls || []) as ToolCall[];
+            messages.push({
+                role: 'assistant',
+                content: response.choices[0].message.content || '',
+                tool_calls: toolCalls
+            });
+            
+            for (const toolCall of toolCalls) {
+                toolCallCount++;
+                const toolName = toolCall.function.name;
+                const toolArgs = JSON.parse(toolCall.function.arguments);
+
+                consoleLogger.info(`[tool] ${toolName} → ${JSON.stringify(toolArgs)}`);
+                chatLogger.debug(`Tool call #${toolCallCount}: ${toolName}`);
+                chatLogger.debug(`Tool args: ${JSON.stringify(toolArgs, null, 2)}`);
+
+                yield `🔧 Calling ${toolName}...`;
+
+                const result = await this.executeTool(toolName, toolArgs);
+                
+                chatLogger.debug(`Tool result: ${result?.substring(0, 500)}`);
+
+                messages.push({
+                    role: 'tool',
+                    tool_call_id: toolCall.id,
+                    content: result || ''
+                });
+            }
+
+            response = await this.openaiClient.chat.completions.create({
+                model: this.model,
+                messages: messages as any,
+                tools: this.allTools as any
+            });
+
+            chatLogger.debug(`Response after tools — finish_reason: ${response.choices[0].finish_reason}`);
+            if (response.usage) this.trackUsage(response.usage);
+        }
+
+        chatLogger.debug(`Tool calls total: ${toolCallCount}`);
+        chatLogger.debug(`Streaming final response...`);
+        
+        // stream final response
+        const stream = await this.openaiClient.chat.completions.create({
+            model: this.model,
+            messages: messages as any,
+            stream: true,
+            stream_options: { include_usage: true }
+        });
+
+        let partial = '';
+        let lastChunk: any = null;
+
+        for await (const chunk of stream) {
+            if (!chunk.choices?.length) {
+                lastChunk = chunk;
+                continue;
+            }
+            const delta = chunk.choices[0]?.delta?.content;
+            if (delta) {
+                partial += delta;
+                yield partial;
+            }
+            lastChunk = chunk;
+        }
+
+        if (lastChunk?.usage) this.trackUsage(lastChunk.usage);
+              
+        chatLogger.debug(`Assistant: ${partial?.substring(0, 500)}`);
+        chatLogger.debug(`Pending chart: ${this.pendingChart ? 'YES' : 'NO'}`);
+            
+        // yield final response with chart appended - single update
+        if (this.pendingChart) {
+            yield partial + '\n\n' + this.pendingChart;
+            this.pendingChart = null;
+        }
+
+        chatLogger.debug(`Turn complete — total tool calls: ${toolCallCount}`);
+        chatLogger.debug(`${'='.repeat(60)}`);        
+    }    
+
     private async executeTool(toolName: string, toolArgs: Record<string, any>): Promise<string> {
-        console.log(`executeTool called: ${toolName}`);
+        consoleLogger.info(`MCP client - executeTool called: ${toolName}`);
+
         if (this.dbToolNames.includes(toolName)) {
             const result = await this.dbClient!.callTool({
                 name: toolName,
@@ -152,7 +264,7 @@ export class EnergyMCPClient {
             let imageData = '';
 
             for (const content of result.content as any[]) {
-                console.log(`Content type received: ${content.type}`);
+                consoleLogger.info(`MCP client - Content type received: ${content.type}`);
                 if (content.type === 'text') {
                     // check if chart response
                     try {
@@ -166,11 +278,10 @@ export class EnergyMCPClient {
                     } catch {
                         textResult = content.text;
                     }
-                    console.log('Tool result text:', content.text);            
+                    consoleLogger.debug('MCP client - Tool result text:', content.text);
 
                 } else if (content.type === 'image') {// && !this.pendingChart) {
 
-                    console.log(`Full base64 length: ${content.data.length}`);
                     imageData = content.data;
                     //this.pendingChart = `![chart](data:image/png;base64,${content.data})`;
                 }
@@ -232,89 +343,11 @@ export class EnergyMCPClient {
         if (USE_OPENAI) {
             const cost = (usage.prompt_tokens * 0.00000015) + (usage.completion_tokens * 0.0000006);
             this.totalCost += cost;
-            console.log(`  [tokens: ${usage.total_tokens} | cost: $${cost.toFixed(6)} | total: $${this.totalCost.toFixed(4)}]`);
+            consoleLogger.info(`[tokens] ${usage.total_tokens} | cost: $${cost.toFixed(6)} | session total: $${this.totalCost.toFixed(4)}`);
+            chatLogger.debug(`Tokens: ${usage.total_tokens} (prompt: ${usage.prompt_tokens}, completion: ${usage.completion_tokens}) | cost: $${cost.toFixed(6)} | total: $${this.totalCost.toFixed(4)}`);
         } else {
-            console.log(`  [tokens: ${usage.total_tokens}]`);
-        }
-    }
-
-    async *streamChat(message: string, history: any[], uid: string): AsyncGenerator<string> {
-        this.pendingChart = null;  // ← reset at start of every new request
-        const messages = this.buildMessages(message, history, uid);
-        let response = await this.openaiClient.chat.completions.create({
-            model: this.model,
-            messages: messages as any,
-            tools: this.allTools as any
-        });
-
-        if (response.usage) this.trackUsage(response.usage);
-
-        while (response.choices[0].finish_reason === 'tool_calls') {
-            //const toolCalls = response.choices[0].message.tool_calls || [];
-            const toolCalls = (response.choices[0].message.tool_calls || []) as ToolCall[];
-            messages.push({
-                role: 'assistant',
-                content: response.choices[0].message.content || '',
-                tool_calls: toolCalls
-            });
-            
-            for (const toolCall of toolCalls) {
-                const toolName = toolCall.function.name;
-                const toolArgs = JSON.parse(toolCall.function.arguments);
-
-                console.log(`  [calling tool: ${toolName}]`);
-                yield `🔧 Calling ${toolName}...`;
-
-                const result = await this.executeTool(toolName, toolArgs);
-
-                messages.push({
-                    role: 'tool',
-                    tool_call_id: toolCall.id,
-                    content: result || ''
-                });
-            }
-
-            response = await this.openaiClient.chat.completions.create({
-                model: this.model,
-                messages: messages as any,
-                tools: this.allTools as any
-            });
-
-            if (response.usage) this.trackUsage(response.usage);
-        }
-
-        // stream final response
-        const stream = await this.openaiClient.chat.completions.create({
-            model: this.model,
-            messages: messages as any,
-            stream: true,
-            stream_options: { include_usage: true }
-        });
-
-        let partial = '';
-        let lastChunk: any = null;
-
-        for await (const chunk of stream) {
-            if (!chunk.choices?.length) {
-                lastChunk = chunk;
-                continue;
-            }
-            const delta = chunk.choices[0]?.delta?.content;
-            if (delta) {
-                partial += delta;
-                yield partial;
-            }
-            lastChunk = chunk;
-        }
-
-        if (lastChunk?.usage) this.trackUsage(lastChunk.usage);
-        
-        console.log(`End of stream, pendingChart: ${this.pendingChart ? 'SET' : 'NULL'}`);
-        
-        // yield final response with chart appended - single update
-        if (this.pendingChart) {
-            yield partial + '\n\n' + this.pendingChart;
-            this.pendingChart = null;
+            consoleLogger.info(`[tokens] ${usage.total_tokens}`);
+            chatLogger.debug(`Tokens: ${usage.total_tokens}`);
         }
     }
 }

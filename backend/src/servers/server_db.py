@@ -48,7 +48,8 @@ async def list_tools():
         get_plot_waveform_tool(),
         get_analyze_harm_tool(),
         get_pqevents_tool(),
-        get_compare_pqevents_tool()
+        get_compare_pqevents_tool(),
+        get_detect_anomonly_tool()
     ]
 
 # ─────────────────────────────────────────────
@@ -84,6 +85,8 @@ async def call_tool(name: str, arguments: dict):
     # compare_pq_evnets
     elif name == "compare_pq_events":
         return process_compare_pqevents(arguments) 
+    elif name == "detect_anomalies":
+        return process_detect_anomalies(arguments)
     
 def get_query_readings_tool() -> types.Tool:
     return types.Tool(
@@ -103,10 +106,7 @@ def get_query_readings_tool() -> types.Tool:
         energy.vah.q14, energy.vah.q23
         readings.powerfactor.a, readings.powerfactor.b, readings.powerfactor.c
         frequency, pressure, cost, humidity, windspeed
-        pulse.input.1 through pulse.input.8
-
-        Use 'load_short' for specific time queries or recent data.
-        Use 'load_long' for historical summaries or queries spanning more than a few days.""",
+        pulse.input.1 through pulse.input.8""",
         
         # inputSchema defines the parameters the AI can pass
         # to this tool. It follows JSON Schema format.
@@ -128,8 +128,7 @@ def get_query_readings_tool() -> types.Tool:
                 "measurement": {
                     "type": "string",
                     # load_short = raw 15-min readings
-                    # load_long  = pre-aggregated daily summaries
-                    "description": "Use 'load_short' for recent/specific queries, 'load_long' for historical summaries"
+                    "description": "Use 'load_short' for recent/specific queries"
                 },
 
                 "date_from": {
@@ -194,7 +193,7 @@ def get_readings_chart_tool() -> types.Tool:
                 },
                 "measurement": {
                     "type": "string",
-                    "description": "Use 'load_short' for recent/specific queries, 'load_long' for historical summaries"
+                    "description": "Use 'load_short' for recent/specific queries"
                 },
                 "date_from": {
                     "type": "string",
@@ -360,6 +359,38 @@ def get_compare_pqevents_tool() -> types.Tool:
             "required": ["event_id_1", "event_id_2"]
         }
     )        
+
+def get_detect_anomonly_tool() -> types.Tool:
+    return types.Tool(
+        name="detect_anomalies",
+        description="""Scan electrical readings for anomalies and issues.
+        Use this when a customer asks about anomalies, issues, problems, 
+        anything unusual, or wants a health check of their readings.
+        Detects: voltage out of range, current spikes, and power factor decline.
+        Defaults to current month if no date range specified.""",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "Customer UID e.g. u001"
+                },
+                "device_id": {
+                    "type": "string",
+                    "description": "Device/meter ID. Optional — checks all devices if omitted."
+                },
+                "date_from": {
+                    "type": "string",
+                    "description": "Start date YYYY-MM-DD. Defaults to first day of current month."
+                },
+                "date_to": {
+                    "type": "string",
+                    "description": "End date YYYY-MM-DD. Defaults to today."
+                }
+            },
+            "required": ["uid"]
+        }
+    )
 
 def process_query_readings(arguments: dict) -> list[types.TextContent]:
     conn = sqlite3.connect("db/readings.db")
@@ -969,6 +1000,171 @@ def process_compare_pqevents(arguments:dict):
         )
     ]    
 
+def process_detect_anomalies(arguments):
+    conn = get_db()
+    cursor = conn.cursor()
+
+    uid       = arguments["uid"]
+    device_id = arguments.get("device_id")
+
+    # default to current month
+    now        = datetime.now()
+    date_from  = arguments.get("date_from", now.strftime("%Y-%m-01 00:00:00"))
+    date_to    = arguments.get("date_to",   now.strftime("%Y-%m-%d 23:59:59"))
+
+    if len(date_from) == 10:
+        date_from += " 00:00:00"
+    if len(date_to) == 10:
+        date_to += " 23:59:59"
+
+    # base filter
+    base_filter = "uid = ? AND timestamp >= ? AND timestamp <= ?"
+    base_params = [uid, date_from, date_to]
+
+    if device_id:
+        base_filter += " AND device_id = ?"
+        base_params.append(device_id)
+
+    anomalies = {}
+
+    # ─────────────────────────────────────────
+    # 1. Voltage out of range (108V - 132V)
+    # ─────────────────────────────────────────
+    voltage_anomalies = []
+    for phase in ["readings.voltage.an", "readings.voltage.bn", "readings.voltage.cn"]:
+        cursor.execute(f"""
+            SELECT COUNT(*), MIN(value), MAX(value)
+            FROM histlog
+            WHERE {base_filter} AND field = ? AND (value < 108 OR value > 132)
+        """, base_params + [phase])
+        row = cursor.fetchone()
+        if row and row[0] > 0:
+            voltage_anomalies.append({
+                "phase": phase,
+                "count": row[0],
+                "min": round(row[1], 2),
+                "max": round(row[2], 2)
+            })
+
+    if voltage_anomalies:
+        anomalies["voltage_out_of_range"] = voltage_anomalies
+
+    # ─────────────────────────────────────────
+    # 2. Current spikes (> 3 standard deviations from mean)
+    # ─────────────────────────────────────────
+    current_anomalies = []
+    for phase in ["readings.current.a", "readings.current.b", "readings.current.c"]:
+        # get mean and std
+        cursor.execute(f"""
+            SELECT AVG(value), 
+                   SQRT(AVG(value * value) - AVG(value) * AVG(value))
+            FROM histlog
+            WHERE {base_filter} AND field = ?
+        """, base_params + [phase])
+        stats = cursor.fetchone()
+
+        if stats and stats[0] is not None:
+            mean = stats[0]
+            std  = stats[1] or 0
+            threshold = mean + (3 * std)
+
+            cursor.execute(f"""
+                SELECT COUNT(*), MAX(value)
+                FROM histlog
+                WHERE {base_filter} AND field = ? AND value > ?
+            """, base_params + [phase, threshold])
+            spikes = cursor.fetchone()
+
+            if spikes and spikes[0] > 0:
+                current_anomalies.append({
+                    "phase": phase,
+                    "spike_count": spikes[0],
+                    "max_spike": round(spikes[1], 2),
+                    "normal_avg": round(mean, 2),
+                    "threshold": round(threshold, 2)
+                })
+
+    if current_anomalies:
+        anomalies["current_spikes"] = current_anomalies
+
+    # ─────────────────────────────────────────
+    # 3. Power factor decline
+    # ─────────────────────────────────────────
+    pf_anomalies = []
+    for phase in ["readings.powerfactor.a", "readings.powerfactor.b", "readings.powerfactor.c"]:
+        # get average PF
+        cursor.execute(f"""
+            SELECT AVG(value), MIN(value)
+            FROM histlog
+            WHERE {base_filter} AND field = ?
+        """, base_params + [phase])
+        pf = cursor.fetchone()
+
+        if pf and pf[0] is not None:
+            avg_pf = pf[0]
+            min_pf = pf[1]
+
+            # check for low average PF
+            if avg_pf < 0.90:
+                pf_anomalies.append({
+                    "phase": phase,
+                    "avg_power_factor": round(avg_pf, 4),
+                    "min_power_factor": round(min_pf, 4),
+                    "issue": "average below 0.90"
+                })
+
+            # check for declining trend — compare first half vs second half
+            mid_date = datetime.strptime(date_from, "%Y-%m-%d %H:%M:%S") + \
+                       (datetime.strptime(date_to, "%Y-%m-%d %H:%M:%S") - \
+                        datetime.strptime(date_from, "%Y-%m-%d %H:%M:%S")) / 2
+
+            cursor.execute(f"""
+                SELECT AVG(value) FROM histlog
+                WHERE {base_filter} AND field = ? AND timestamp <= ?
+            """, base_params + [phase, mid_date.strftime("%Y-%m-%d %H:%M:%S")])
+            first_half = cursor.fetchone()[0]
+
+            cursor.execute(f"""
+                SELECT AVG(value) FROM histlog
+                WHERE {base_filter} AND field = ? AND timestamp > ?
+            """, base_params + [phase, mid_date.strftime("%Y-%m-%d %H:%M:%S")])
+            second_half = cursor.fetchone()[0]
+
+            if first_half and second_half:
+                decline = first_half - second_half
+                if decline > 0.05:  # more than 5% decline
+                    pf_anomalies.append({
+                        "phase": phase,
+                        "trend": "declining",
+                        "first_half_avg": round(first_half, 4),
+                        "second_half_avg": round(second_half, 4),
+                        "decline": round(decline, 4)
+                    })
+
+    if pf_anomalies:
+        anomalies["power_factor_issues"] = pf_anomalies
+
+    conn.close()
+
+    # ─────────────────────────────────────────
+    # Build result
+    # ─────────────────────────────────────────
+    if not anomalies:
+        return [types.TextContent(
+            type="text",
+            text=f"No anomalies detected for {uid} between {date_from} and {date_to}. All readings are within normal ranges."
+        )]
+
+    return [types.TextContent(
+        type="text",
+        text=json.dumps({
+            "uid": uid,
+            "period": f"{date_from} to {date_to}",
+            "anomalies_found": len(anomalies),
+            "anomalies": anomalies
+        })
+    )]
+        
 def get_db():
     """Get a database connection"""
     return sqlite3.connect("db/readings.db")
