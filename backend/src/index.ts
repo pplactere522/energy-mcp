@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as dotenv from 'dotenv';
 import { EnergyMCPClient } from './mcpClient.js';
+import { getFacilityDevices, getLatestReadings, getAnomalyCount, getPQEventCount, getDeviceStatus, getRecentReadings, getWaveformEvents } from './db.js';
 
 dotenv.config();
 
@@ -213,6 +214,95 @@ app.get('/reports/:filename', async (request, reply) => {
     reply.header('Content-Disposition', `attachment; filename=${filename}`);
     const stream = fs.createReadStream(filepath);
     return reply.type('text/csv').send(stream);
+});
+
+// GET /facility — all devices with summary data
+app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+    const userData = FAKE_USERS[user.username];
+
+    const devices = getFacilityDevices(user.uid) as any[];
+
+    const deviceSummaries = await Promise.all(devices.map(async (device: any) => {
+        const latest    = getLatestReadings(user.uid, device.device_id) as any[];
+        const anomalies = getAnomalyCount(user.uid, device.device_id);
+        const pqCount   = getPQEventCount(user.uid, device.device_id);
+        const status    = getDeviceStatus(device.last_seen);
+
+        // extract key readings
+        const getReading = (field: string) => 
+            latest.find((r: any) => r.field === field)?.value || null;
+
+        return {
+            device_id:   device.device_id,
+            status,
+            last_seen:   device.last_seen,
+            anomalies,
+            pq_events:   pqCount,
+            latest: {
+                voltage_an:   getReading('readings.voltage.an'),
+                voltage_bn:   getReading('readings.voltage.bn'),
+                voltage_cn:   getReading('readings.voltage.cn'),
+                current_a:    getReading('readings.current.a'),
+                current_b:    getReading('readings.current.b'),
+                current_c:    getReading('readings.current.c'),
+                frequency:    getReading('frequency'),
+                power_factor: getReading('readings.powerfactor.a'),
+            }
+        };
+    }));
+
+    return {
+        uid:      user.uid,
+        name:     userData?.name,
+        devices:  deviceSummaries
+    };
+});
+
+// GET /device/:deviceId — detailed device page data
+app.get('/device/:deviceId', { preHandler: authenticate }, async (request, reply) => {
+    const user     = request.user as { uid: string };
+    const { deviceId } = request.params as { deviceId: string };
+
+    const latest    = getLatestReadings(user.uid, deviceId) as any[];
+    const anomalies = getAnomalyCount(user.uid, deviceId);
+    const pqCount   = getPQEventCount(user.uid, deviceId);
+    const waveforms = getWaveformEvents(user.uid, deviceId);
+
+    const getReading = (field: string) =>
+        latest.find((r: any) => r.field === field)?.value || null;
+
+    return {
+        device_id: deviceId,
+        uid:       user.uid,
+        status:    getDeviceStatus(latest[0]?.timestamp || ''),
+        anomaly_count: anomalies,
+        pq_event_count: pqCount,
+        latest_readings: latest,
+        key_readings: {
+            voltage_an:   getReading('readings.voltage.an'),
+            voltage_bn:   getReading('readings.voltage.bn'),
+            voltage_cn:   getReading('readings.voltage.cn'),
+            current_a:    getReading('readings.current.a'),
+            current_b:    getReading('readings.current.b'),
+            current_c:    getReading('readings.current.c'),
+            frequency:    getReading('frequency'),
+            power_factor: getReading('readings.powerfactor.a'),
+        },
+        recent_waveforms: waveforms
+    };
+});
+
+// GET /device/:deviceId/readings?field=readings.voltage.an&hours=24
+app.get('/device/:deviceId/readings', { preHandler: authenticate }, async (request, reply) => {
+    const user     = request.user as { uid: string };
+    const { deviceId } = request.params as { deviceId: string };
+    const { field, hours } = request.query as { field: string; hours?: string };
+
+    if (!field) return reply.status(400).send({ error: 'field parameter required' });
+
+    const readings = getRecentReadings(user.uid, deviceId, field, parseInt(hours || '24'));
+    return { field, device_id: deviceId, readings };
 });
 
 // ─────────────────────────────────────────────
