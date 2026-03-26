@@ -19,6 +19,8 @@ import matplotlib.font_manager
 matplotlib.font_manager._load_fontmanager(try_read_cache=True)  # use cache
 plt.rcParams['font.family'] = 'DejaVu Sans'  # use built-in font, no scanning
 
+DB_PATH="db/readings.db"
+
 logging.getLogger('matplotlib.font_manager').setLevel(logging.ERROR)
 import numpy as np
 #npx @modelcontextprotocol/inspector python server_db.py
@@ -53,6 +55,7 @@ async def list_tools():
     return [
         get_query_readings_tool(),
         get_available_fields_tool(),
+        get_devices(),
         get_readings_chart_tool(),
         get_trigger_events_tool(),
         get_plot_waveform_tool(),
@@ -79,6 +82,8 @@ async def call_tool(name: str, arguments: dict):
 
     if name == "query_readings":
         return process_query_readings(arguments)
+    elif name == "get_devices":
+        return process_get_devices(arguments)
     elif name == "get_available_fields":
         return process_get_available_fields(arguments)
     elif name == "get_readings_chart":
@@ -134,6 +139,10 @@ def get_query_readings_tool() -> types.Tool:
                     # fill in the right value
                     "description": "The customer/device UID e.g. u001"                        
                 },
+                "device_id": {
+                    "type": "string",
+                    "description": "Specific device ID to query. Omit to query across all devices for the uid. If the user is on a device page, always use that device's ID."
+                },                
                 "field": {
                     "type": "string",
                     "description": "The specific channel to query e.g. readings.voltage.an"
@@ -177,7 +186,25 @@ def get_available_fields_tool() -> types.Tool:
             "properties": {
                 "uid": {
                     "type": "string",
-                    "description": "The customer/device UID e.g. u001"
+                    "description": "The customer UID"
+                }
+            },
+            "required": ["uid"]
+        }
+    )
+
+def get_devices() -> types.Tool:
+    return types.Tool(
+        name="get_devices",
+        description="""Get the list of devices/meters for a customer. 
+        Use this when the user mentions a device by name to resolve it to a device_id,
+        or when you need to know what devices are available.""",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "The customer UID"
                 }
             },
             "required": ["uid"]
@@ -195,7 +222,11 @@ def get_readings_chart_tool() -> types.Tool:
             "properties": {
                 "uid": {
                     "type": "string",
-                    "description": "The customer/device UID e.g. u001"
+                    "description": "The customer/device UID"
+                },
+                "device_id": {
+                    "type": "string",
+                    "description": "Specific device ID to query. Omit to query across all devices for the uid. If the user is on a device page, always use that device's ID."
                 },
                 "field": {
                     # "type": "string",
@@ -437,7 +468,7 @@ def get_reportgen_tool() -> types.Tool:
     )
 
 def process_query_readings(arguments: dict) -> list[types.TextContent]:
-    conn = sqlite3.connect("db/readings.db")
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     # get aggregation type, default to MAX if not provided
@@ -446,6 +477,7 @@ def process_query_readings(arguments: dict) -> list[types.TextContent]:
     # get required parameters
     field = arguments["field"]
     uid   = arguments["uid"]
+    device_id = arguments.get("device_id")  # optional
 
     # default to load_short (raw readings) if not specified
     measurement = arguments.get("measurement", "load_short")
@@ -457,6 +489,11 @@ def process_query_readings(arguments: dict) -> list[types.TextContent]:
     # values that come directly from user input (sql injection risk)
     query  = f"SELECT {agg}(value) FROM histlog WHERE uid = ? AND field = ? AND measurement = ?"
     params = [uid, field, measurement]    
+
+    # add device filter only if provided
+    if device_id:
+        query += " AND device_id = ?"
+        params.append(device_id)
 
     # add date filters if provided
     # we pad dates to include the full day:
@@ -479,6 +516,15 @@ def process_query_readings(arguments: dict) -> list[types.TextContent]:
 
     cursor.execute(query, params)
     result = cursor.fetchone()[0]
+
+    #device_label = f"device {device_id}" if device_id else "all devices"
+    cursor.execute(
+        "SELECT name FROM devices WHERE uid = ? AND device_id = ?",
+        [uid, device_id]
+    )
+    meter = cursor.fetchone()
+    device_label = meter[0] if meter else (device_id or "all devices")
+
     conn.close()
 
     # handle no data found — return a friendly message
@@ -489,16 +535,37 @@ def process_query_readings(arguments: dict) -> list[types.TextContent]:
             text=f"No data found for field '{field}' for customer {uid} in the specified date range."
         )]
 
+
     # return the result as a TextContent object
     # the model receives this text and uses it to
     # formulate its response to the customer
     return [types.TextContent(
         type="text",
-        text=f"The {agg.lower()} value for {field} ({measurement}) for customer {uid} was {result}"
-    )]    
+        text=f"The {agg.lower()} value for {field} ({measurement}) for customer {uid} on {device_label} was {result}"
+    )]
 
+def process_get_devices(arguments: dict):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    uid = arguments["uid"]
+
+    cursor.execute(
+        "SELECT device_id, name, serial, location FROM meters WHERE uid = ?",
+        [uid]
+    )
+    devices = cursor.fetchall()
+    conn.close()
+    
+    result = [{"device_id": r[0], "name": r[1], "serial": r[2], "location": r[3]} for r in devices]
+    
+    return [types.TextContent(
+        type="text",
+        text=str(result)
+    )]
+    
 def process_get_available_fields(arguments: dict) -> types.TextContent:
-    conn = sqlite3.connect("db/readings.db")
+    conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     # get distinct fields for this customer
@@ -526,7 +593,7 @@ def process_get_available_fields(arguments: dict) -> types.TextContent:
     )]    
 
 def process_get_readings_chart(arguments: dict):
-    conn   = sqlite3.connect("db/readings.db")
+    conn   = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     # handle single field or list of fields
@@ -1219,7 +1286,7 @@ def process_genreport(arguments):
     if len(date_to) == 10:
         date_to += " 23:59:59"
 
-    conn   = sqlite3.connect("db/readings.db")
+    conn   = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     base_filter = "uid = ? AND timestamp >= ? AND timestamp <= ? AND measurement = 'load_short'"
@@ -1387,7 +1454,7 @@ def process_genreport(arguments):
 
 def get_db():
     """Get a database connection"""
-    return sqlite3.connect("db/readings.db")
+    return sqlite3.connect(DB_PATH)
 
 def apply_date_filters(query, params, arguments):
     """Add date filters to a query — reused across multiple tools"""

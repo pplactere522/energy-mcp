@@ -150,7 +150,7 @@ export class EnergyMCPClient {
         this.allTools.forEach(t => chatLogger.debug(`  Tool registered: ${t.function.name}`));        
     }
 
-    async *streamChat(message: string, history: any[], uid: string): AsyncGenerator<string> {
+    async *streamChat(message: string, history: any[], uid: string, context: any): AsyncGenerator<string> {
         this.pendingChart = null;  // ← reset at start of every new request
 
         chatLogger.debug(`${'='.repeat(60)}`);
@@ -158,7 +158,7 @@ export class EnergyMCPClient {
         chatLogger.debug(`User: ${message}`);
         chatLogger.debug(`History length: ${history.length}`);
                 
-        const messages = this.buildMessages(message, history, uid);
+        const messages = this.buildMessages(message, history, uid, context);
 
         chatLogger.debug(`System prompt injected, total messages: ${messages.length}`);
 
@@ -311,8 +311,12 @@ export class EnergyMCPClient {
         return '';
     }
 
-    private buildMessages(message: string, history: any[], uid: string): Message[] {
+    private buildMessages(message: string, history: any[], uid: string, context: any): Message[] {
         const systemPrompt = SYSTEM_PROMPT + `\n\nThe customer's UID is ${uid}. Always use this automatically. Never ask for it or mention it.`;
+        
+        if (context) {
+
+        }
         
         const messages: Message[] = [
             { role: 'system', content: systemPrompt }

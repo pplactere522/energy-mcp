@@ -22,17 +22,8 @@ export function getFacilityDevices(uid: string) {
 export function getLatestReadings(uid: string, deviceId: string) {
     return db.prepare(`
         SELECT field, value, timestamp
-        FROM histlog h1
-        WHERE uid = ? 
-        AND device_id = ?
-        AND measurement = 'load_short'
-        AND timestamp = (
-            SELECT MAX(timestamp) 
-            FROM histlog h2 
-            WHERE h2.uid = h1.uid 
-            AND h2.device_id = h1.device_id 
-            AND h2.field = h1.field
-        )
+        FROM device_latest
+        WHERE uid = ? and device_id = ?
         ORDER BY field
     `).all(uid, deviceId);
 }

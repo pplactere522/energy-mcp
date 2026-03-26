@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { streamChat, clearToken, getToken } from '../api';
+import { streamChat, clearToken } from '../api';
 import { getDownloadUrl } from '../api';
 
 interface Message {
@@ -53,7 +53,7 @@ export default function Chat({ user, onLogout }: ChatProps) {
             }));
 
             let fullResponse = '';
-            for await (const chunk of streamChat(userMessage, history)) {
+            for await (const chunk of streamChat(userMessage, history, undefined)) {
                 fullResponse = chunk;
                 setMessages(prev => {
                     const updated = [...prev];

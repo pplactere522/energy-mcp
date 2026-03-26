@@ -32,7 +32,7 @@ export async function login(username: string, password: string) {
     return data;
 }
 
-export async function* streamChat(message: string, history: any[]) {
+export async function* streamChat(message: string, history: any[], context: any) {
     const token = getToken();
     if (!token) throw new Error('Not authenticated');
 
@@ -42,7 +42,7 @@ export async function* streamChat(message: string, history: any[]) {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ message, history })
+        body: JSON.stringify({ message, history, context })
     });
 
     if (!response.ok) throw new Error('Chat request failed');
@@ -78,4 +78,37 @@ export async function* streamChat(message: string, history: any[]) {
 export function getDownloadUrl(url: string): string {
     const token = getToken();
     return token ? `${url}?token=${token}` : url;
+}
+
+export async function getFacilityData() {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const response = await fetch(`${API_URL}/facility`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!response.ok) throw new Error('Failed to fetch facility data');
+    return response.json();
+}
+
+export async function getDeviceData(deviceId: string) {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const response = await fetch(`${API_URL}/device/${deviceId}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!response.ok) throw new Error('Failed to fetch device data');
+    return response.json();
+}
+
+export async function getDeviceReadings(deviceId: string, field: string, hours: number = 24) {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const response = await fetch(`${API_URL}/device/${deviceId}/readings?field=${encodeURIComponent(field)}&hours=${hours}`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!response.ok) throw new Error('Failed to fetch readings');
+    return response.json();
 }

@@ -21,10 +21,10 @@ const client = new EnergyMCPClient();
 // Fake users — simulates MySQL customer table
 // ─────────────────────────────────────────────
 const FAKE_USERS: Record<string, { password: string; uid: string; name: string; devices: string[] }> = {
-    pete: { password: '123', uid: 'u001', name: 'Pete',  devices: ['dev001', 'dev002'] },
-    tania: { password: '123', uid: 'u002', name: 'Tania',  devices: ['dev003'] },
-    sophia: { password: '123', uid: 'u003', name: 'Sophia',  devices: ['dev004'] },
-    gabriella: { password: '123', uid: 'u004', name: 'Gabriella',  devices: ['dev005'] }
+    pete: { password: '123', uid: 'u001', name: 'Pete',  devices: [] },
+    tania: { password: '123', uid: 'u002', name: 'Tania',  devices: [] },
+    sophia: { password: '123', uid: 'u003', name: 'Sophia',  devices: [] },
+    gabriella: { password: '123', uid: 'u004', name: 'Gabriella',  devices: [] }
 };
 
 // ─────────────────────────────────────────────
@@ -141,7 +141,7 @@ app.get('/devices', { preHandler: authenticate }, async (request, reply) => {
 // POST /chat  (streaming SSE)
 app.post('/chat', { preHandler: authenticate }, async (request, reply) => {
     const user = request.user as { username: string; uid: string };
-    const { message, history = [] } = request.body as { message: string; history: any[] };
+    const { message, history = [], context } = request.body as { message: string; history: any[], context: any };
 
     reply.raw.setHeader('Access-Control-Allow-Origin', '*');
     reply.raw.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');    
@@ -151,7 +151,7 @@ app.post('/chat', { preHandler: authenticate }, async (request, reply) => {
     reply.raw.setHeader('Connection', 'keep-alive');
 
     try {
-        for await (const chunk of client.streamChat(message, history, user.uid)) {
+        for await (const chunk of client.streamChat(message, history, user.uid, context)) {
             reply.raw.write(`data: ${JSON.stringify({ chunk })}\n\n`);
         }
     } catch (err) {

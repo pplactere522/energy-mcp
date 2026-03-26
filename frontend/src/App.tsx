@@ -1,28 +1,59 @@
-import { useState } from 'react';
-import Login from './components/Login';
-import Chat from './components/Chat';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
 import { getToken } from './api';
+import Login from './components/Login';
+import Facility from './components/Facility';
+import Device from './components/Device';
+import Chat from './components/Chat';
 
-interface User {
-    name: string;
-    uid: string;
-    devices: string[];
+interface ProtectedRouteProps {
+    children: React.ReactNode;
+}
+
+function ProtectedRoute({ children }: ProtectedRouteProps) {
+    const hasToken = !!getToken();
+    if (!hasToken) {
+        return <Navigate to="/login" replace />;
+    }
+    return <>{children}</>;
 }
 
 export default function App() {
-    const [user, setUser] = useState<User | null>(null);
+    const [isInitialized, setIsInitialized] = useState(false);
 
-    // check if already logged in
-    const hasToken = !!getToken();
+    useEffect(() => {
+        // Check token existence to ensure routing guards work
+        getToken();
+        setIsInitialized(true);
+    }, []);
 
-    if (!user && !hasToken) {
-        return <Login onLogin={setUser}/>;
+    if (!isInitialized) {
+        return null;
     }
 
-    if (!user) {
-         // token exists but no user state — redirect to login
-         return <Login onLogin={setUser}/>;
-    }
-
-    return <Chat user={user} onLogout={() => setUser(null)} />;
+    return (
+        <BrowserRouter>
+            <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/chat" element={<Chat user={{ name: 'User', uid: '', devices: [] }} onLogout={() => {}} />} />
+                <Route
+                    path="/facility"
+                    element={
+                        <ProtectedRoute>
+                            <Facility />
+                        </ProtectedRoute>
+                    }
+                />
+                <Route
+                    path="/device/:deviceId"
+                    element={
+                        <ProtectedRoute>
+                            <Device />
+                        </ProtectedRoute>
+                    }
+                />
+                <Route path="/" element={<Navigate to="/login" replace />} />
+            </Routes>
+        </BrowserRouter>
+    );
 }

@@ -1,11 +1,13 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { login } from '../api';
 
 interface LoginProps {
-    onLogin: (user: { name: string; uid: string; devices: string[] }) => void;
+    onLogin?: (user: { name: string; uid: string; devices: string[] }) => void;
 }
 
 export default function Login({ onLogin }: LoginProps) {
+    const navigate = useNavigate();
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
@@ -18,7 +20,8 @@ export default function Login({ onLogin }: LoginProps) {
 
         try {
             const data = await login(username, password);
-            onLogin(data);
+            onLogin?.(data);
+            navigate('/facility');
         } catch {
             setError('Invalid username or password');
         } finally {
