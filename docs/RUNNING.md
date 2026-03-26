@@ -1,37 +1,43 @@
-# Running the Energy MCP Project
+
+# Running the Energy MCP Project (Full Stack)
+
 
 ## Prerequisites
 
 Make sure you have the following installed:
-- Python
-- Node.js
+- Python 3.8+
+- Node.js 18+
 - Ollama with `qwen2:7b` model
 
 ---
 
-## First Time Setup
 
-These steps only need to be done once.
+---
 
-**1. Activate the virtual environment**
+## 1. Backend Setup
+
+These steps only need to be done once per environment.
+
+**a. Create and activate the Python virtual environment**
 ```bash
 cd energy-mcp
 venv\Scripts\activate        # Windows
 source venv/bin/activate     # Mac/Linux
 ```
 
-**2. Install dependencies**
+**b. Install Python dependencies**
 ```bash
 pip install mcp openai anthropic chromadb sentence-transformers pypdf python-docx gradio
 ```
 
-**3. Seed the database**
+**c. Seed the database**
 ```bash
+cd db
 python seed_db.py
 ```
 You should see: `Database seeded!`
 
-**4. Ingest documents into the RAG database**
+**d. Ingest documents into the RAG database (optional)**
 
 Place your PDF and DOCX files in the `docs/` folder, then run:
 ```bash
@@ -40,7 +46,26 @@ python ingest_docs.py
 
 ---
 
-## Every Time You Open a New Terminal
+## 2. Frontend Setup
+
+**a. Install Node.js dependencies**
+```bash
+cd frontend
+npm install
+```
+
+**b. Start the frontend dev server**
+```bash
+npm run dev
+```
+The app will be available at the URL shown in the terminal (usually http://localhost:5173).
+
+---
+
+
+---
+
+## 3. Every Time You Open a New Terminal
 
 Always activate the virtual environment first:
 ```bash
@@ -48,8 +73,9 @@ cd energy-mcp
 venv\Scripts\activate        # Windows
 source venv/bin/activate     # Mac/Linux
 ```
-
 You should see `(venv)` at the start of your prompt.
+
+For frontend work, just navigate to the `frontend` folder.
 
 Also make sure Ollama is running:
 ```bash
@@ -58,9 +84,32 @@ ollama serve
 
 ---
 
-## Running the Terminal (No UI) Version
+
+---
+
+## 4. Running the Backend Servers
+
+In separate terminals (with the Python venv activated):
+```bash
+cd backend/src/servers
+python server_db.py
+python server_rag.py
+python server_weather.py
+```
+
+Or run the Gradio UI (from `python_project`):
+```bash
+cd python_project
+python app.py
+```
+Then open your browser to http://localhost:7860
+
+---
+
+## 5. Running the Terminal (No UI) Version
 
 ```bash
+cd python_project
 python client.py
 ```
 
@@ -76,9 +125,12 @@ Type 'quit' to exit
 ```
 
 
-## Windows PowerShell to view logs in real time
+
+---
+
+## 6. Windows PowerShell to view logs in real time
 ```PowerShell
-Get-Content server_db.log -Wait
+Get-Content backend/src/servers/server_db.log -Wait
 ```
 
 **Example questions to try:**
@@ -90,40 +142,29 @@ Type `quit` to exit.
 
 ---
 
-## Running the Gradio UI Version
 
-```bash
-python app.py
-```
 
-Then open your browser and go to:
-```
-http://localhost:7860
-```
 
-You will see a chat window with example questions. Type your question and press Enter.
-
-To stop the server press `Ctrl+C` in the terminal.
-
----
-
-## Testing Individual Servers with MCP Inspector
+## 7. Testing Individual Servers with MCP Inspector
 
 To test the energy server in isolation:
 ```bash
-npx @modelcontextprotocol/inspector python server.py
+npx @modelcontextprotocol/inspector python backend/src/servers/server_db.py
 ```
 
 To test the RAG server in isolation:
 ```bash
-npx @modelcontextprotocol/inspector python rag_server.py
+npx @modelcontextprotocol/inspector python backend/src/servers/server_rag.py
 ```
 
 Then open the URL shown in the terminal (e.g. `http://localhost:5173?token=...`).
 
 ---
 
-## Troubleshooting
+
+---
+
+## 8. Troubleshooting
 
 **`ModuleNotFoundError`** — virtual environment is not activated. Run `venv\Scripts\activate`.
 
@@ -138,7 +179,8 @@ taskkill /F /IM python.exe   # Windows
 
 **Model returns wrong dates** — the system prompt includes today's date automatically. If dates are still wrong try a larger model like `qwen2.5:14b`.
 
+
 # Run server inspector
-- npx @modelcontextprotocol/inspector python server_db.py
-- npx @modelcontextprotocol/inspector python server_rag.py
+- npx @modelcontextprotocol/inspector python backend/src/servers/server_db.py
+- npx @modelcontextprotocol/inspector python backend/src/servers/server_rag.py
 
