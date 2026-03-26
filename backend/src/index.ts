@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as dotenv from 'dotenv';
 import { EnergyMCPClient } from './mcpClient.js';
-import { getFacilityDevices, getLatestReadings, getAnomalyCount, getPQEventCount, getDeviceStatus, getRecentReadings, getWaveformEvents } from './db.js';
+import { getMeterInfo, getFacilityDevices, getLatestReadings, getAnomalyCount, getPQEventCount, getDeviceStatus, getRecentReadings, getWaveformEvents } from './db.js';
 
 dotenv.config();
 
@@ -224,30 +224,32 @@ app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
     const devices = getFacilityDevices(user.uid) as any[];
 
     const deviceSummaries = await Promise.all(devices.map(async (device: any) => {
-        const latest    = getLatestReadings(user.uid, device.device_id) as any[];
+        //const latest    = getLatestReadings(user.uid, device.device_id) as any[];
         const anomalies = getAnomalyCount(user.uid, device.device_id);
         const pqCount   = getPQEventCount(user.uid, device.device_id);
         const status    = getDeviceStatus(device.last_seen);
+        const meter     = getMeterInfo(user.uid, device.device_id) as any;
 
         // extract key readings
-        const getReading = (field: string) => 
-            latest.find((r: any) => r.field === field)?.value || null;
+        // const getReading = (field: string) => 
+        //     latest.find((r: any) => r.field === field)?.value || null;
 
         return {
             device_id:   device.device_id,
+            device_name: meter?.name || device.device_id,//fallback to id if no name
             status,
             last_seen:   device.last_seen,
             anomalies,
             pq_events:   pqCount,
             latest: {
-                voltage_an:   getReading('readings.voltage.an'),
-                voltage_bn:   getReading('readings.voltage.bn'),
-                voltage_cn:   getReading('readings.voltage.cn'),
-                current_a:    getReading('readings.current.a'),
-                current_b:    getReading('readings.current.b'),
-                current_c:    getReading('readings.current.c'),
-                frequency:    getReading('frequency'),
-                power_factor: getReading('readings.powerfactor.a'),
+                voltage_an:   120,//getReading('readings.voltage.an'),
+                voltage_bn:   120,//getReading('readings.voltage.bn'),
+                voltage_cn:   120,//getReading('readings.voltage.cn'),
+                current_a:    120,//getReading('readings.current.a'),
+                current_b:    120,//getReading('readings.current.b'),
+                current_c:    120,//getReading('readings.current.c'),
+                frequency:    120,//getReading('frequency'),
+                power_factor: 120,//getReading('readings.powerfactor.a'),
             }
         };
     }));

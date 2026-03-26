@@ -5,6 +5,7 @@ import ChatWindow from './ChatWindow.tsx';
 
 interface Device {
     device_id: string;
+    device_name: string;
     status: string;
     last_seen: string;
     anomalies: number;
@@ -111,7 +112,7 @@ export default function Facility() {
                                 {/* Device Header */}
                                 <div className="flex items-center justify-between mb-4">
                                     <h3 className="text-lg font-semibold text-white">
-                                        {device.device_id}
+                                        {device.device_name}
                                     </h3>
                                     <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(device.status)}`}>
                                         {device.status}

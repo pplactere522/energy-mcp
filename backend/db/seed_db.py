@@ -2,7 +2,7 @@ import sqlite3
 import random
 from datetime import datetime, timedelta
 
-conn = sqlite3.connect("newdb/readings.db")
+conn = sqlite3.connect("readings.db")
 cursor = conn.cursor()
 
 cursor.execute("DROP TABLE IF EXISTS histlog")
@@ -29,6 +29,18 @@ cursor.execute("""
         PRIMARY KEY (uid, device_id, field)
     )
 """)
+
+cursor.execute("""
+    CREATE TABLE IF NOT EXISTS device_anomaly_summary (
+        uid TEXT,
+        device_id TEXT,
+        month TEXT,  -- "2026-03"
+        voltage_anomalies INTEGER,
+        pf_anomalies INTEGER,
+        PRIMARY KEY (uid, device_id, month)
+    )
+""")
+
 
 cursor.execute("""
     CREATE TABLE IF NOT EXISTS devices (
@@ -143,7 +155,7 @@ fields = {
     "pulse.input.8":          (0, 1),
 }
 
-start = datetime(2022, 1, 1, 0, 0, 0)
+start = datetime(2026, 1, 1, 0, 0, 0)
 end   = datetime(2026, 3, 31, 23, 45, 0)
 
 print("Seeding database...")
@@ -181,6 +193,30 @@ cursor.execute("""
 """)
 
 
+print("Populating device_anomaly_summary...")
+
+cursor.execute("""
+    INSERT OR REPLACE INTO device_anomaly_summary 
+        (uid, device_id, month, voltage_anomalies, pf_anomalies)
+    SELECT 
+        uid,
+        device_id,
+        strftime('%Y-%m', timestamp) as month,
+        SUM(CASE 
+            WHEN field LIKE 'readings.voltage.%' 
+            AND (value < 108 OR value > 132) 
+            THEN 1 ELSE 0 
+        END) as voltage_anomalies,
+        SUM(CASE 
+            WHEN field LIKE 'readings.powerfactor.%' 
+            AND value < 0.90 
+            THEN 1 ELSE 0 
+        END) as pf_anomalies
+    FROM histlog
+    GROUP BY uid, device_id, strftime('%Y-%m', timestamp)
+""")
+
+print("Done - anomaly summary populated")
 
 conn.commit()
 conn.close()

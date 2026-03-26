@@ -8,15 +8,12 @@ db.pragma('journal_mode = WAL');
 
 export function getFacilityDevices(uid: string) {
     return db.prepare(`
-        SELECT 
-            device_id,
-            MAX(timestamp) as last_seen,
-            COUNT(DISTINCT field) as field_count
-        FROM histlog
+        SELECT device_id, MAX(timestamp) as last_seen
+        FROM device_latest
         WHERE uid = ?
         GROUP BY device_id
         ORDER BY device_id
-    `).all(uid);
+    `).all(uid);    
 }
 
 export function getLatestReadings(uid: string, deviceId: string) {
@@ -29,27 +26,15 @@ export function getLatestReadings(uid: string, deviceId: string) {
 }
 
 export function getAnomalyCount(uid: string, deviceId: string) {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-        .toISOString().split('T')[0];
+    const month = new Date().toISOString().slice(0, 7); // "2026-03"
 
-    const voltageAnomalies = db.prepare(`
-        SELECT COUNT(*) as count FROM histlog
-        WHERE uid = ? AND device_id = ?
-        AND field LIKE 'readings.voltage.%'
-        AND (value < 108 OR value > 132)
-        AND timestamp >= ?
-    `).get(uid, deviceId, monthStart) as { count: number };
+    const result = db.prepare(`
+        SELECT voltage_anomalies + pf_anomalies as count
+        FROM device_anomaly_summary
+        WHERE uid = ? AND device_id = ? AND month = ?
+    `).get(uid, deviceId, month) as { count: number };
 
-    const pfAnomalies = db.prepare(`
-        SELECT COUNT(*) as count FROM histlog
-        WHERE uid = ? AND device_id = ?
-        AND field LIKE 'readings.powerfactor.%'
-        AND value < 0.90
-        AND timestamp >= ?
-    `).get(uid, deviceId, monthStart) as { count: number };
-
-    return voltageAnomalies.count + pfAnomalies.count;
+    return result?.count || 0;
 }
 
 export function getPQEventCount(uid: string, deviceId: string) {
@@ -100,4 +85,12 @@ export function getWaveformEvents(uid: string, deviceId: string, limit: number =
         ORDER BY start_time DESC
         LIMIT ?
     `).all(uid, deviceId, limit);
+}
+
+export function getMeterInfo(uid: string, deviceId: string) {
+    return db.prepare(`
+        SELECT name, serial, location 
+        FROM devices 
+        WHERE uid = ? AND device_id = ?
+    `).get(uid, deviceId);
 }
