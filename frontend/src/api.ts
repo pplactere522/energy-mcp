@@ -110,5 +110,18 @@ export async function getDeviceReadings(deviceId: string, field: string, hours: 
         headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!response.ok) throw new Error('Failed to fetch readings');
+
+
+    return response.json();
+}
+
+export async function getWaveformSamples(id: string) {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+    
+    const response = await fetch(`${API_URL}/waveform/${id}/samples`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+    });
+    if (!response.ok) throw new Error('Failed to fetch waveform samples');
     return response.json();
 }

@@ -1,26 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFacilityData, clearToken } from '../api';
+import { getFacilityData, getDeviceReadings, clearToken } from '../api';
 import ChatWindow from './ChatWindow.tsx';
-
-interface Device {
-    device_id: string;
-    device_name: string;
-    status: string;
-    last_seen: string;
-    anomalies: number;
-    pq_events: number;
-    latest: {
-        voltage_an: number | null;
-        voltage_bn: number | null;
-        voltage_cn: number | null;
-        current_a: number | null;
-        current_b: number | null;
-        current_c: number | null;
-        frequency: number | null;
-        power_factor: number | null;
-    };
-}
+import type { Device, ReadingsResponse } from '../utilities/DeviceData.ts';
+import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
 
 interface FacilityData {
     uid: string;
@@ -28,11 +11,99 @@ interface FacilityData {
     devices: Device[];
 }
 
+type CardView = 'stats' | 'sparks';
+
+type SparkSeries = {
+    voltage: number[];
+    current: number[];
+    frequency: number[];
+    watts: number[];
+    energy: number[];
+    energy_interval: number[];
+};
+
+function Sparkline({ values, strokeClass }: { values: number[]; strokeClass: string }) {
+    const cleaned = values.filter(value => Number.isFinite(value));
+    const trimmed = cleaned.slice(-24);
+
+    if (trimmed.length < 2) {
+        return (
+            <div className="h-10 flex items-center justify-center text-[10px] text-gray-500 bg-gray-800/60 rounded">
+                No data
+            </div>
+        );
+    }
+
+    const width = 120;
+    const height = 32;
+    const padding = 3;
+    const min = Math.min(...trimmed);
+    const max = Math.max(...trimmed);
+    const range = max - min || 1;
+    const points = trimmed
+        .map((value, index) => {
+            const x = (index / (trimmed.length - 1)) * (width - padding * 2) + padding;
+            const y = height - padding - ((value - min) / range) * (height - padding * 2);
+            return `${x},${y}`;
+        })
+        .join(' ');
+
+    return (
+        <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className={`w-full h-10 ${strokeClass}`}
+            aria-hidden
+        >
+            <polyline
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={points}
+            />
+        </svg>
+    );
+}
+
+function SparkRow({
+    label,
+    unit,
+    value,
+    values,
+    strokeClass,
+    fractionDigits = 1
+}: {
+    label: string;
+    unit: string;
+    value: number | null | undefined;
+    values: number[];
+    strokeClass: string;
+    fractionDigits?: number;
+}) {
+    const formatted = formatReading(value, fractionDigits);
+    const displayValue = formatted === 'N/A' ? formatted : `${formatted} ${unit}`;
+
+    return (
+        <div className="flex items-center gap-3">
+            <span className="text-gray-400 text-xs w-20">{label}</span>
+            <div className="flex-1">
+                <Sparkline values={values} strokeClass={strokeClass} />
+            </div>
+            <span className="text-gray-200 text-xs w-16 text-right">{displayValue}</span>
+        </div>
+    );
+}
+
 export default function Facility() {
     const navigate = useNavigate();
     const [facility, setFacility] = useState<FacilityData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [cardViews, setCardViews] = useState<Record<string, CardView>>({});
+    const [sparkData, setSparkData] = useState<Record<string, SparkSeries>>({});
+    const [sparkLoading, setSparkLoading] = useState<Record<string, boolean>>({});
+    const [sparkError, setSparkError] = useState<Record<string, string>>({});
 
     useEffect(() => {
         async function loadFacility() {
@@ -64,6 +135,53 @@ export default function Facility() {
             case 'unknown':
             default:
                 return 'bg-gray-700 text-gray-100';
+        }
+    }
+
+    async function ensureSparkData(deviceId: string) {
+        if (sparkData[deviceId] || sparkLoading[deviceId]) return;
+
+        setSparkLoading(prev => ({ ...prev, [deviceId]: true }));
+        setSparkError(prev => ({ ...prev, [deviceId]: '' }));
+
+        try {
+            const [voltageRes, currentRes, frequencyRes, wattsRes, energyRes, intervalEnergyRes] = await Promise.all([
+                getDeviceReadings(deviceId, 'readings.voltage.a', 24) as Promise<ReadingsResponse>,
+                getDeviceReadings(deviceId, 'readings.current.a', 24) as Promise<ReadingsResponse>,
+                getDeviceReadings(deviceId, 'readings.frequency', 24) as Promise<ReadingsResponse>,
+                getDeviceReadings(deviceId, 'readings.watts.total', 24) as Promise<ReadingsResponse>,
+                getDeviceReadings(deviceId, 'energy.wh.q14', 24) as Promise<ReadingsResponse>,
+                getDeviceReadings(deviceId, 'energy.interval.wh.q14', 24) as Promise<ReadingsResponse>
+            ]);
+
+            const toValues = (response: ReadingsResponse) =>
+                response.readings
+                    .map(reading => reading.value)
+                    .filter(value => Number.isFinite(value));
+
+            setSparkData(prev => ({
+                ...prev,
+                [deviceId]: {
+                    voltage: toValues(voltageRes),
+                    current: toValues(currentRes),
+                    frequency: toValues(frequencyRes),
+                    watts: toValues(wattsRes),
+                    energy: toValues(energyRes),
+                    energy_interval: toValues(intervalEnergyRes)
+                }
+            }));
+        } catch (err) {
+            console.error(err);
+            setSparkError(prev => ({ ...prev, [deviceId]: 'Failed to load trends' }));
+        } finally {
+            setSparkLoading(prev => ({ ...prev, [deviceId]: false }));
+        }
+    }
+
+    function handleCardViewChange(deviceId: string, view: CardView) {
+        setCardViews(prev => ({ ...prev, [deviceId]: view }));
+        if (view === 'sparks') {
+            void ensureSparkData(deviceId);
         }
     }
 
@@ -103,14 +221,20 @@ export default function Facility() {
 
                 {facility && facility.devices.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {facility.devices.map(device => (
+                        {facility.devices.map(device => {
+                            const cardView = cardViews[device.device_id] ?? 'stats';
+                            const deviceSpark = sparkData[device.device_id];
+                            const isSparkLoading = !!sparkLoading[device.device_id];
+                            const sparkErrorMessage = sparkError[device.device_id];
+
+                            return (
                             <div
                                 key={device.device_id}
                                 onClick={() => navigate(`/device/${device.device_id}`)}
                                 className="bg-gray-800 border border-gray-700 rounded-lg p-6 cursor-pointer hover:border-blue-500 transition-colors"
                             >
                                 {/* Device Header */}
-                                <div className="flex items-center justify-between mb-4">
+                                <div className="flex items-center justify-between mb-2">
                                     <h3 className="text-lg font-semibold text-white">
                                         {device.device_name}
                                     </h3>
@@ -119,43 +243,157 @@ export default function Facility() {
                                     </span>
                                 </div>
 
-                                {/* Stats */}
-                                <div className="grid grid-cols-2 gap-4 mb-4">
-                                    <div className="bg-gray-700 rounded-lg p-3">
-                                        <p className="text-gray-400 text-xs mb-1">Anomalies</p>
-                                        <p className="text-2xl font-bold text-orange-400">
-                                            {device.anomalies}
-                                        </p>
-                                    </div>
-                                    <div className="bg-gray-700 rounded-lg p-3">
-                                        <p className="text-gray-400 text-xs mb-1">PQ Events</p>
-                                        <p className="text-2xl font-bold text-red-400">
-                                            {device.pq_events}
-                                        </p>
+                                <div className="flex items-center justify-end mb-4">
+                                    <div className="inline-flex rounded-lg bg-gray-700/60 p-1">
+                                        <button
+                                            onClick={event => {
+                                                event.stopPropagation();
+                                                handleCardViewChange(device.device_id, 'stats');
+                                            }}
+                                            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                                                cardView === 'stats'
+                                                    ? 'bg-gray-200 text-gray-900'
+                                                    : 'text-gray-300 hover:text-white'
+                                            }`}
+                                            aria-pressed={cardView === 'stats'}
+                                        >
+                                            Stats
+                                        </button>
+                                        <button
+                                            onClick={event => {
+                                                event.stopPropagation();
+                                                handleCardViewChange(device.device_id, 'sparks');
+                                            }}
+                                            className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
+                                                cardView === 'sparks'
+                                                    ? 'bg-gray-200 text-gray-900'
+                                                    : 'text-gray-300 hover:text-white'
+                                            }`}
+                                            aria-pressed={cardView === 'sparks'}
+                                        >
+                                            Trends
+                                        </button>
                                     </div>
                                 </div>
 
-                                {/* Readings */}
-                                <div className="space-y-2 text-sm">
-                                    <div className="flex justify-between">
-                                        <span className="text-gray-400">Voltage AN:</span>
-                                        <span className="text-gray-200">
-                                            {device.latest.voltage_an?.toFixed(1) || 'N/A'} V
-                                        </span>
+                                {cardView === 'stats' ? (
+                                    <>
+                                        {/* Stats */}
+                                        <div className="grid grid-cols-2 gap-4 mb-4">
+                                            <div className="bg-gray-700 rounded-lg p-3">
+                                                <p className="text-gray-400 text-xs mb-1">Anomalies</p>
+                                                <p className="text-2xl font-bold text-orange-400">
+                                                    {device.anomalies}
+                                                </p>
+                                            </div>
+                                            <div className="bg-gray-700 rounded-lg p-3">
+                                                <p className="text-gray-400 text-xs mb-1">PQ Events</p>
+                                                <p className="text-2xl font-bold text-red-400">
+                                                    {device.pq_events}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        {/* Readings */}
+                                        <div className="space-y-2 text-sm">
+                                            <div className="flex justify-between">
+                                                <span className="text-gray-400">Voltage AN:</span>
+                                                <span className="text-gray-200">
+                                                    {formatReadingWithUnit(device.latest.voltage_a, 'V')}
+                                                </span>
+                                            </div>
+                                            <div className="flex justify-between">
+                                                <span className="text-gray-400">Current A:</span>
+                                                <span className="text-gray-200">
+                                                    {formatReadingWithUnit(device.latest.current_a, 'A')}
+                                                </span>
+                                            </div>
+                                            <div className="flex justify-between">
+                                                <span className="text-gray-400">Frequency:</span>
+                                                <span className="text-gray-200">
+                                                    {formatReadingWithUnit(device.latest.frequency, 'Hz')}
+                                                </span>
+                                            </div>
+
+                                            <div className="flex justify-between">
+                                                <span className="text-gray-400">Power:</span>
+                                                <span className="text-gray-200">
+                                                    {formatReadingWithUnit(device.latest.watts_total, 'W')}
+                                                </span>
+                                            </div> 
+
+                                            <div className="flex justify-between">
+                                                <span className="text-gray-400">Energy:</span>
+                                                <span className="text-gray-200">
+                                                    {formatReadingWithUnit(device.latest.energy_wh_q14, 'Wh')}
+                                                </span>
+                                            </div>  
+
+                                            <div className="flex justify-between">
+                                                <span className="text-gray-400">Interval Energy:</span>
+                                                <span className="text-gray-200">
+                                                    {formatReadingWithUnit(device.latest.energy_interval_wh_q14, 'Wh')}
+                                                </span>
+                                            </div>                                                                                       
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {isSparkLoading ? (
+                                            <div className="text-xs text-gray-500">Loading trends...</div>
+                                        ) : sparkErrorMessage ? (
+                                            <div className="text-xs text-red-300">{sparkErrorMessage}</div>
+                                        ) : (
+                                            <>
+                                                <SparkRow
+                                                    label="Voltage AN"
+                                                    unit="V"
+                                                    value={device.latest.voltage_a}
+                                                    values={deviceSpark?.voltage || []}
+                                                    strokeClass="text-blue-300"
+                                                />
+                                                <SparkRow
+                                                    label="Current A"
+                                                    unit="A"
+                                                    value={device.latest.current_a}
+                                                    values={deviceSpark?.current || []}
+                                                    strokeClass="text-emerald-300"
+                                                />
+                                                <SparkRow
+                                                    label="Frequency"
+                                                    unit="Hz"
+                                                    value={device.latest.frequency}
+                                                    values={deviceSpark?.frequency || []}
+                                                    strokeClass="text-amber-300"
+                                                />
+
+                                                <SparkRow
+                                                    label="Power"
+                                                    unit="W"
+                                                    value={device.latest.watts_total}
+                                                    values={deviceSpark?.watts || []}
+                                                    strokeClass="text-red-300"
+                                                />  
+
+                                                <SparkRow
+                                                    label="Energy"
+                                                    unit="Wh"
+                                                    value={device.latest.energy_wh_q14}
+                                                    values={deviceSpark?.energy || []}
+                                                    strokeClass="text-purple-300"
+                                                />   
+
+                                                <SparkRow
+                                                    label="Energy in Interval"
+                                                    unit="Wh"
+                                                    value={device.latest.energy_interval_wh_q14}
+                                                    values={deviceSpark?.energy_interval || []}
+                                                    strokeClass="text-orange-300"
+                                                />                                                                                                                                                
+                                            </>
+                                        )}
                                     </div>
-                                    <div className="flex justify-between">
-                                        <span className="text-gray-400">Current A:</span>
-                                        <span className="text-gray-200">
-                                            {device.latest.current_a?.toFixed(1) || 'N/A'} A
-                                        </span>
-                                    </div>
-                                    <div className="flex justify-between">
-                                        <span className="text-gray-400">Frequency:</span>
-                                        <span className="text-gray-200">
-                                            {device.latest.frequency?.toFixed(1) || 'N/A'} Hz
-                                        </span>
-                                    </div>
-                                </div>
+                                )}
 
                                 {/* Last Seen */}
                                 <div className="mt-4 pt-4 border-t border-gray-700">
@@ -164,7 +402,8 @@ export default function Facility() {
                                     </p>
                                 </div>
                             </div>
-                        ))}
+                        );
+                    })}
                     </div>
                 ) : (
                     <div className="text-center text-gray-500">

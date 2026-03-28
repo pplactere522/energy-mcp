@@ -126,7 +126,7 @@ exception_types = ["sag", "swell", "interruption", "overvoltage", "undervoltage"
 sample_rates    = [64, 128, 256]
 frequency       = 60.0
 
-start_date = datetime(2026, 1, 1)
+start_date = datetime(2025, 1, 1)
 
 print("Seeding wave_log and pq_log...")
 

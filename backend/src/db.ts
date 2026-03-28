@@ -87,6 +87,16 @@ export function getWaveformEvents(uid: string, deviceId: string, limit: number =
     `).all(uid, deviceId, limit);
 }
 
+export function getWaveformSamples(id: number) {
+    return db.prepare(`
+        SELECT samples_van, samples_vbn, samples_vcn, samples_ia, samples_ib, samples_ic        
+        FROM wave_log
+        WHERE id = ?
+        ORDER BY start_time DESC
+        LIMIT ?
+    `).all(id, 1);
+}
+
 export function getMeterInfo(uid: string, deviceId: string) {
     return db.prepare(`
         SELECT name, serial, location 

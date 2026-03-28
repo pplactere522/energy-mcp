@@ -1,39 +1,165 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { getDeviceData, clearToken } from '../api';
+import { getDeviceData, getDeviceReadings, clearToken, getWaveformSamples } from '../api';
 import ChatWindow from './ChatWindow.tsx';
+import type { DeviceData, ReadingsResponse } from '../utilities/DeviceData.ts'
+import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
 
-interface Reading {
-    field: string;
-    value: number;
-    timestamp: string;
+type ViewMode = 'grid' | 'sparks';
+
+type SparkSeries = {
+    voltage_a: number[];
+    voltage_b: number[];
+    voltage_c: number[];
+    current_a: number[];
+    current_b: number[];
+    current_c: number[];
+    frequency: number[];
+    watts_total: number[];
+    energy_interval_wh_q14: number[];
+    energy_interval_wh_q23: number[];
+};
+
+function Sparkline({ values, strokeClass }: { values: number[]; strokeClass: string }) {
+    const cleaned = values.filter(value => Number.isFinite(value));
+    const trimmed = cleaned.slice(-36);
+
+    console.log("hahah")
+    if (trimmed.length < 2) {
+        return (
+            <div className="h-10 flex items-center justify-center text-[10px] text-gray-500 bg-gray-800/60 rounded">
+                No data
+            </div>
+        );
+    }
+
+    const width = 1060;
+    const height = 36;
+    const padding = 3;
+    const min = Math.min(...trimmed);
+    const max = Math.max(...trimmed);
+    const range = max - min || 1;
+    const points = trimmed
+        .map((value, index) => {
+            const x = (index / (trimmed.length - 1)) * (width - padding * 2) + padding;
+            const y = height - padding - ((value - min) / range) * (height - padding * 2);
+            return `${x},${y}`;
+        })
+        .join(' ');
+
+    return (
+        <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className={`w-full h-10 ${strokeClass}`}
+            aria-hidden
+        >
+            <polyline
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={points}
+            />
+        </svg>
+    );
 }
 
-interface Waveform {
-    id: string;
-    trigger_time: string;
-    type: string;
-    details: string;
+function SparkRow({
+    label,
+    unit,
+    value,
+    values,
+    strokeClass,
+    fractionDigits = 1
+}: {
+    label: string;
+    unit: string;
+    value: number | null | undefined;
+    values: number[];
+    strokeClass: string;
+    fractionDigits?: number;
+}) {
+    const formatted = formatReading(value, fractionDigits);
+    const displayValue = formatted === 'N/A' ? formatted : `${formatted} ${unit}`;
+
+    return (
+        <div className="flex items-center gap-3">
+            <span className="text-gray-400 text-xs w-24">{label}</span>
+            <div className="flex-1">
+                <Sparkline values={values} strokeClass={strokeClass} />
+            </div>
+            <span className="text-gray-200 text-xs w-16 text-right">{displayValue}</span>
+        </div>
+    );
 }
 
-interface DeviceData {
-    device_id: string;
-    uid: string;
-    status: string;
-    anomaly_count: number;
-    pq_event_count: number;
-    latest_readings: Reading[];
-    key_readings: {
-        voltage_an: number | null;
-        voltage_bn: number | null;
-        voltage_cn: number | null;
-        current_a: number | null;
-        current_b: number | null;
-        current_c: number | null;
-        frequency: number | null;
-        power_factor: number | null;
-    };
-    recent_waveforms: Waveform[];
+function WaveformChart({ series } : { series: number[][] }) {
+
+    console.log(series);
+    const trimmedSeries = series
+        .map(channel => channel.filter(value => Number.isFinite(value)).slice(-900))
+        .filter(channel => channel.length > 0);
+
+    const maxlen = trimmedSeries.reduce((max, channel) => Math.max(max, channel.length), 0);
+
+
+    if (maxlen < 2) {
+        return (
+            <div className="h-48 flex items-center justify-center text-sm text-gray-500 bg-gray-900/70 rounded">
+                No samples
+            </div>
+        );
+    }
+
+    const width = 640;
+    const height = 220;
+    const padding = 0;
+    const values = trimmedSeries.flat();
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const range = max - min || 1;
+
+    const collorClasses = [
+        'text-emerald-300',
+        'text-sky-300',
+        'text-indigo-300',
+        'text-amber-300',
+        'text-rose-300',
+        'text-teal-300'
+    ];
+
+    return (
+        <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="w-full h-48"
+            aria-hidden
+        >
+            {trimmedSeries.map((channel, index) => {
+                if (channel.length < 2) return null;
+                const points = channel
+                    .map((value, pointIndex) => {
+                        const x = (pointIndex / (channel.length - 1)) * width;
+                        const y = height - ((value - min) / range) * height;
+                        return `${x},${y}`;                        
+                })
+                .join(' ');
+            
+            return (
+                <polyline 
+                    key={`waveform-${index}`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"            
+                    strokeLinecap="round"            
+                    points={points}
+                    className={collorClasses[index % collorClasses.length]}
+                    />
+                );
+            })}
+        </svg>
+    );
 }
 
 export default function Device() {
@@ -42,7 +168,74 @@ export default function Device() {
     const [device, setDevice] = useState<DeviceData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [viewMode, setViewMode] = useState<'grid' | 'graph'>('grid');
+    const [viewMode, setViewMode] = useState<ViewMode>('grid');
+    const [sparkData, setSparkData] = useState<SparkSeries | null>(null);
+    const [sparkLoading, setSparkLoading] = useState(false);
+    const [sparkError, setSparkError] = useState('');
+
+    const [selectedWaveformId, setSelectedWaveformId] = useState<string | null>(null);
+    const [waveformSamples, setWaveformSamples] = useState<number[][] | null>(null);
+    const [samplesLoading, setSamplesLoading] = useState(false);
+    const [samplesError, setSamplesError] = useState('');
+    const selectedWaveform = device?.recent_waveforms?.find(waveform => waveform.id == selectedWaveformId);
+
+    useEffect(() => {
+        if(!selectedWaveformId) return;
+
+        let cancelled = false;
+        setSamplesLoading(true);
+        setSamplesError('');
+
+        getWaveformSamples(selectedWaveformId)
+            .then(data => {
+
+                // Extract the first element which contains the sample data
+                const sampleObj = data.waveformSamples?.[0];
+                if (!sampleObj) {
+                    if(!cancelled) setWaveformSamples([]);
+                    return;
+                }
+
+                // Parse JSON strings and create number[][] array
+                const parsedSamples: number[][] = [];
+                const sampleKeys = ['samples_van', 'samples_vbn', 'samples_vcn', 'samples_ia', 'samples_ib', 'samples_ic'];  
+                for (const key of sampleKeys) {
+                    if (key in sampleObj) {
+                        try {
+                            const parsed = JSON.parse(sampleObj[key as keyof typeof sampleObj]);
+                            parsedSamples.push(parsed);
+                        } catch (err) {
+                            console.error(`Failed to parse ${key}:`, err);
+                        }
+                    }
+                }
+
+                if(!cancelled) setWaveformSamples(parsedSamples);
+            })
+            .catch(err => {
+                if(!cancelled) setSamplesError(`Failed to load waveform samples for index: ${selectedWaveformId}`);
+                console.error(err);
+            })
+            .finally(() => {
+                if(!cancelled) setSamplesLoading(false);
+            });
+
+            return () => {
+                cancelled = true;
+            };
+    }, [selectedWaveformId]);
+
+    function handleWaveformSelect(waveformId: string) {
+        setSelectedWaveformId(waveformId);
+        setWaveformSamples(null);
+        setSamplesError('');
+    }
+
+    function handleWaveformClose() {
+        setSelectedWaveformId(null);
+        setWaveformSamples(null);
+        setSamplesError('');
+    }
 
     useEffect(() => {
         async function loadDevice() {
@@ -60,6 +253,65 @@ export default function Device() {
 
         loadDevice();
     }, [deviceId]);
+
+    useEffect(() => {
+        if (viewMode !== 'sparks' || sparkData || sparkLoading) return;
+        if (!deviceId) return;
+        const currentDeviceId = deviceId;
+
+        async function loadSparks() {
+            setSparkLoading(true);
+            setSparkError('');
+
+            try {
+                const fields = [
+                    'readings.voltage.a',
+                    'readings.voltage.b',
+                    'readings.voltage.c',
+                    'readings.current.a',
+                    'readings.current.b',
+                    'readings.current.c',
+                    'readings.frequency',
+                    'readings.watts.total',
+                    'energy.interval.wh.q14',
+                    'energy.interval.wh.q23'
+                ];
+
+                const responses = await Promise.all(
+                    fields.map(field => getDeviceReadings(currentDeviceId, field, 24) as Promise<ReadingsResponse>)
+                );
+
+                const toValues = (response: ReadingsResponse) =>
+                    response.readings
+                        .map(reading => reading.value)
+                        .filter(value => Number.isFinite(value));
+
+                const seriesMap = new Map(
+                    responses.map(response => [response.field, toValues(response)])
+                );
+
+                setSparkData({
+                    voltage_a: seriesMap.get('readings.voltage.a') || [],
+                    voltage_b: seriesMap.get('readings.voltage.b') || [],
+                    voltage_c: seriesMap.get('readings.voltage.c') || [],
+                    current_a: seriesMap.get('readings.current.a') || [],
+                    current_b: seriesMap.get('readings.current.b') || [],
+                    current_c: seriesMap.get('readings.current.c') || [],
+                    frequency: seriesMap.get('readings.frequency') || [],
+                    watts_total: seriesMap.get('readings.watts.total') || [],
+                    energy_interval_wh_q14: seriesMap.get('energy.interval.wh.q14') || [],
+                    energy_interval_wh_q23: seriesMap.get('energy.interval.wh.q23') || []
+                });
+            } catch (err) {
+                console.error(err);
+                setSparkError('Failed to load trends');
+            } finally {
+                setSparkLoading(false);
+            }
+        }
+
+        void loadSparks();
+    }, [deviceId, viewMode, sparkData, sparkLoading]);
 
     function handleLogout() {
         clearToken();
@@ -106,7 +358,7 @@ export default function Device() {
                         ← Back
                     </button>
                     <div>
-                        <h1 className="text-2xl font-bold text-white">{device.device_id}</h1>
+                        <h1 className="text-2xl font-bold text-white">{device.device_name}</h1>
                         <span className={`inline-block mt-2 px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(device.status)}`}>
                             {device.status}
                         </span>
@@ -162,14 +414,14 @@ export default function Device() {
                                 Grid
                             </button>
                             <button
-                                onClick={() => setViewMode('graph')}
+                                onClick={() => setViewMode('sparks')}
                                 className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                                    viewMode === 'graph'
+                                    viewMode === 'sparks'
                                         ? 'bg-blue-600 text-white'
                                         : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
                                 }`}
                             >
-                                Graph
+                                Trends
                             </button>
                         </div>
                     </div>
@@ -180,51 +432,176 @@ export default function Device() {
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                                 <p className="text-gray-400 text-sm mb-2">Voltage AN</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {device.key_readings.voltage_an?.toFixed(1) || 'N/A'} <span className="text-xs text-gray-500">V</span>
+                                    {formatReadingWithUnit(device.key_readings.voltage_a, 'V')}
                                 </p>
                             </div>
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                                 <p className="text-gray-400 text-sm mb-2">Voltage BN</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {device.key_readings.voltage_bn?.toFixed(1) || 'N/A'} <span className="text-xs text-gray-500">V</span>
+                                    {formatReadingWithUnit(device.key_readings.voltage_b, 'V')}
                                 </p>
                             </div>
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                                 <p className="text-gray-400 text-sm mb-2">Voltage CN</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {device.key_readings.voltage_cn?.toFixed(1) || 'N/A'} <span className="text-xs text-gray-500">V</span>
+                                    {formatReadingWithUnit(device.key_readings.voltage_c, 'V')}
                                 </p>
                             </div>
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                                 <p className="text-gray-400 text-sm mb-2">Frequency</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {device.key_readings.frequency?.toFixed(2) || 'N/A'} <span className="text-xs text-gray-500">Hz</span>
+                                    {formatReadingWithUnit(device.key_readings.frequency, 'Hz', 2)}
                                 </p>
                             </div>
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                                 <p className="text-gray-400 text-sm mb-2">Current A</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {device.key_readings.current_a?.toFixed(1) || 'N/A'} <span className="text-xs text-gray-500">A</span>
+                                    {formatReadingWithUnit(device.key_readings.current_a, 'A')}
                                 </p>
                             </div>
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                                 <p className="text-gray-400 text-sm mb-2">Current B</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {device.key_readings.current_b?.toFixed(1) || 'N/A'} <span className="text-xs text-gray-500">A</span>
+                                    {formatReadingWithUnit(device.key_readings.current_b, 'A')}
                                 </p>
                             </div>
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                                 <p className="text-gray-400 text-sm mb-2">Current C</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {device.key_readings.current_c?.toFixed(1) || 'N/A'} <span className="text-xs text-gray-500">A</span>
+                                    {formatReadingWithUnit(device.key_readings.current_c, 'A')}
                                 </p>
                             </div>
+
+                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                <p className="text-gray-400 text-sm mb-2">Watts Total</p>
+                                <p className="text-2xl font-bold text-gray-100">
+                                    {formatReadingWithUnit(device.key_readings.watts_total, 'W')}
+                                </p>
+                            </div>
+                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                <p className="text-gray-400 text-sm mb-2">Interval Wh Q14</p>
+                                <p className="text-2xl font-bold text-gray-100">
+                                    {formatReadingWithUnit(device.key_readings.energy_interval_wh_q14, 'Wh')}
+                                </p>
+                            </div>
+                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                <p className="text-gray-400 text-sm mb-2">Interval Wh Q23</p>
+                                <p className="text-2xl font-bold text-gray-100">
+                                    {formatReadingWithUnit(device.key_readings.energy_interval_wh_q23, 'Wh')}
+                                </p>
+                            </div>  
+
+                            
+                                                      
                         </div>
                     ) : (
-                        // Graph View Placeholder - User can expand this with a charting library
-                        <div className="bg-gray-800 border border-gray-700 rounded-lg p-8 text-center">
-                            <p className="text-gray-400">Graph view placeholder</p>
-                            <p className="text-gray-500 text-sm mt-2">Integrate with a charting library (e.g., Recharts, Chart.js)</p>
+                        <div className="bg-gray-800 border border-gray-700 rounded-lg p-6 space-y-4">
+                            {sparkLoading ? (
+                                <p className="text-gray-400 text-sm">Loading trends...</p>
+                            ) : sparkError ? (
+                                <p className="text-red-300 text-sm">{sparkError}</p>
+                            ) : (
+                                <>
+                                    <div>
+                                        <p className="text-gray-400 text-xs uppercase tracking-wide mb-3">Voltage</p>
+                                        <div className="space-y-3">
+                                            <SparkRow
+                                                label="Voltage AN"
+                                                unit="V"
+                                                value={device.key_readings.voltage_a}
+                                                values={sparkData?.voltage_a || []}
+                                                strokeClass="text-blue-300"
+                                            />
+                                            <SparkRow
+                                                label="Voltage BN"
+                                                unit="V"
+                                                value={device.key_readings.voltage_b}
+                                                values={sparkData?.voltage_b || []}
+                                                strokeClass="text-sky-300"
+                                            />
+                                            <SparkRow
+                                                label="Voltage CN"
+                                                unit="V"
+                                                value={device.key_readings.voltage_c}
+                                                values={sparkData?.voltage_c || []}
+                                                strokeClass="text-indigo-300"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <p className="text-gray-400 text-xs uppercase tracking-wide mb-3">Current</p>
+                                        <div className="space-y-3">
+                                            <SparkRow
+                                                label="Current A"
+                                                unit="A"
+                                                value={device.key_readings.current_a}
+                                                values={sparkData?.current_a || []}
+                                                strokeClass="text-emerald-300"
+                                            />
+                                            <SparkRow
+                                                label="Current B"
+                                                unit="A"
+                                                value={device.key_readings.current_b}
+                                                values={sparkData?.current_b || []}
+                                                strokeClass="text-teal-300"
+                                            />
+                                            <SparkRow
+                                                label="Current C"
+                                                unit="A"
+                                                value={device.key_readings.current_c}
+                                                values={sparkData?.current_c || []}
+                                                strokeClass="text-green-300"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <p className="text-gray-400 text-xs uppercase tracking-wide mb-3">Frequency</p>
+                                        <SparkRow
+                                            label="Frequency"
+                                            unit="Hz"
+                                            value={device.key_readings.frequency}
+                                            values={sparkData?.frequency || []}
+                                            strokeClass="text-amber-300"
+                                            fractionDigits={2}
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <p className="text-gray-400 text-xs uppercase tracking-wide mb-3">Power</p>
+                                        <div className="space-y-3">
+                                            <SparkRow
+                                                label="Watts Total"
+                                                unit="W"
+                                                value={device.key_readings.watts_total}
+                                                values={sparkData?.watts_total || []}
+                                                strokeClass="text-emerald-300"
+                                            />
+                                        </div>
+                                    </div>  
+
+                                    <div>
+                                        <p className="text-gray-400 text-xs uppercase tracking-wide mb-3">Energy In Interval</p>
+                                        <div className="space-y-3">
+                                            <SparkRow
+                                                label="Wh Q14"
+                                                unit="Wh"
+                                                value={device.key_readings.energy_interval_wh_q14}
+                                                values={sparkData?.energy_interval_wh_q14 || []}
+                                                strokeClass="text-emerald-300"
+                                            />
+                                            <SparkRow
+                                                label="Wh Q23"
+                                                unit="Wh"
+                                                value={device.key_readings.energy_interval_wh_q23}
+                                                values={sparkData?.energy_interval_wh_q23 || []}
+                                                strokeClass="text-teal-300"
+                                            />
+                                        </div>
+                                    </div>                                                                        
+                                </>
+                            )}
                         </div>
                     )}
                 </div>
@@ -240,14 +617,36 @@ export default function Device() {
                                     className="bg-gray-800 border border-gray-700 rounded-lg p-4"
                                 >
                                     <div className="flex items-center justify-between mb-2">
-                                        <span className="font-semibold text-gray-100">{waveform.type}</span>
-                                        <span className="text-gray-500 text-sm">
-                                            {new Date(waveform.trigger_time).toLocaleString()}
-                                        </span>
+                                        <span className="font-semibold text-gray-100">{waveform.trigger_type}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleWaveformSelect(waveform.id)}
+                                            className="text-xs text-blue-300 hover:text-blue-200 transition-colors"
+                                            >
+                                                View Samples
+                                        </button>
                                     </div>
-                                    {waveform.details && (
-                                        <p className="text-gray-400 text-sm">{waveform.details}</p>
-                                    )}
+                                    <div className="text-gray-500 text-sm mb-2">
+                                        {new Date(waveform.trigger_time).toLocaleDateString()}
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs text-gray-300">
+                                        <div>
+                                            <p className="text-gray-500">Duration</p>
+                                            <p>{formatReadingWithUnit(waveform.duration, 'ms', 0)}</p>
+                                        </div>
+                                        <div>
+                                            <p className="text-gray-500">RMS VAN</p>
+                                            <p>{formatReadingWithUnit(waveform.rms_van, 'V')}</p>
+                                        </div>
+                                        <div>
+                                            <p className="text-gray-500">RMS VBN</p>
+                                            <p>{formatReadingWithUnit(waveform.rms_vbn, 'V')}</p>
+                                        </div>
+                                        <div>
+                                            <p className="text-gray-500">RMS VCN</p>
+                                            <p>{formatReadingWithUnit(waveform.rms_vcn, 'V')}</p>
+                                        </div>
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -256,6 +655,55 @@ export default function Device() {
                     )}
                 </div>
             </div>
+
+            {selectedWaveformId && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                    <button
+                        type="button"
+                        aria-label="close waveform samples"
+                        className="absolute inset-0 bg-black/60"
+                        onClick={handleWaveformClose}
+                    />
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        className="relative w-full max-w-3xl bg-gray-900 border border-gray-700 reounder-xl p-6 shadow-xl"
+                        >
+                        <div className="flex items-start justify-between gap-4 mb-4">
+                            <div>
+                                <h3 className="text-lg font-gray-400 mt-1">
+                                    <p>
+                                        {selectedWaveform?.trigger_type} * {new Date(selectedWaveform?.trigger_time).toLocaleString()}
+                                    </p>
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleWaveformClose}
+                                className="text-gray-400 hover:text-white text-sm"    
+                            >
+                                Close
+                            </button>
+                        </div>
+
+                        {samplesLoading ? (
+                            <div className="text-sm text-gray-400">Loading waveform samples...</div>   
+                        ) : samplesError ? (
+                            <div className="text-sm text-red-300">{samplesError}</div>   
+                        ) : waveformSamples && waveformSamples.length > 0 ? (
+                            <div className="space-y-3">
+                                <WaveformChart series={waveformSamples}/>
+                                <div className="text-xs text-gray-500">
+                                    Channels: {waveformSamples.length} * Samples per channel: {waveformSamples[0].length ?? 0}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="text-sm text-gray-500">No waveform samples available</div>   
+                        )}
+
+                    </div>
+                </div>
+            )}
 
             {/* Chat Window */}
             <ChatWindow context={{ 
