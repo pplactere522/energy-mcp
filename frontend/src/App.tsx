@@ -5,6 +5,8 @@ import Login from './components/Login';
 import Facility from './components/Facility';
 import Device from './components/Device';
 import Chat from './components/Chat';
+import Layout from './components/Layout';
+import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
     children: React.ReactNode;
@@ -15,7 +17,7 @@ function ProtectedRoute({ children }: ProtectedRouteProps) {
     if (!hasToken) {
         return <Navigate to="/login" replace />;
     }
-    return <>{children}</>;
+    return <Layout>{children}</Layout>;
 }
 
 export default function App() {
@@ -32,28 +34,30 @@ export default function App() {
     }
 
     return (
-        <BrowserRouter>
-            <Routes>
-                <Route path="/login" element={<Login />} />
-                <Route path="/chat" element={<Chat user={{ name: 'User', uid: '', devices: [] }} onLogout={() => {}} />} />
-                <Route
-                    path="/facility"
-                    element={
-                        <ProtectedRoute>
-                            <Facility />
-                        </ProtectedRoute>
-                    }
-                />
-                <Route
-                    path="/device/:deviceId"
-                    element={
-                        <ProtectedRoute>
-                            <Device />
-                        </ProtectedRoute>
-                    }
-                />
-                <Route path="/" element={<Navigate to="/login" replace />} />
-            </Routes>
-        </BrowserRouter>
+        <AuthProvider>
+            <BrowserRouter>
+                <Routes>
+                    <Route path="/login" element={<Login />} />
+                    <Route path="/chat" element={<Chat user={{ name: 'User', uid: '', devices: [] }} onLogout={() => {}} />} />
+                    <Route
+                        path="/facility"
+                        element={
+                            <ProtectedRoute>
+                                <Facility />
+                            </ProtectedRoute>
+                        }
+                    />
+                    <Route
+                        path="/device/:deviceId"
+                        element={
+                            <ProtectedRoute>
+                                <Device />
+                            </ProtectedRoute>
+                        }
+                    />
+                    <Route path="/" element={<Navigate to="/login" replace />} />
+                </Routes>
+            </BrowserRouter>
+        </AuthProvider>
     );
 }

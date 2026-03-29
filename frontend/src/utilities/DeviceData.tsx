@@ -7,20 +7,7 @@ export interface DeviceData {
     anomaly_count: number;
     pq_event_count: number;
     latest_readings: Reading[];
-    key_readings: {
-        voltage_a: number | null;
-        voltage_b: number | null;
-        voltage_c: number | null;
-        current_a: number | null;
-        current_b: number | null;
-        current_c: number | null;
-        frequency: number | null;
-        power_factor: number | null;
-
-        watts_total: number | null;
-        energy_interval_wh_q14: number | null;
-        energy_interval_wh_q23: number | null;
-    };
+    key_readings: DeviceReadings;
     recent_waveforms: Waveform[];
 }
 
@@ -31,27 +18,38 @@ export interface Device {
     last_seen: string;
     anomalies: number;
     pq_events: number;
-    latest: {
-        voltage_a: number | null;
-        voltage_b: number | null;
-        voltage_c: number | null;
-        current_a: number | null;
-        current_b: number | null;
-        current_c: number | null;
-        frequency: number | null;
-        power_factor: number | null;
-        watts_total: number | null;
-        energy_wh_q14: number | null;
-        energy_wh_q23: number | null;
-        energy_vah_q14: number | null;
-        energy_vah_q23: number | null; 
-        energy_interval_wh_q14: number | null;
-        energy_interval_wh_q23: number | null;
-        energy_interval_vah_q14: number | null;
-        energy_interval_vah_q23: number | null;       
-    };
+    latest: DeviceReadings;
 }
 
+interface DeviceReadings {
+    voltage_a: number | null;
+    voltage_b: number | null;
+    voltage_c: number | null;
+    current_a: number | null;
+    current_b: number | null;
+    current_c: number | null;
+    frequency: number | null;
+    power_factor: number | null;
+    watts_total: number | null;
+    energy_wh_q14: number | null;
+    energy_wh_q23: number | null;
+    energy_vah_q14: number | null;
+    energy_vah_q23: number | null; 
+    energy_interval_wh_q14: number | null;
+    energy_interval_wh_q23: number | null;
+    energy_interval_varh_q12: number | null;
+    energy_interval_varh_q34: number | null;    
+    demand_interval_wh_q14: number | null;
+    demand_interval_wh_q23: number | null;
+    demand_interval_varh_q12: number | null;
+    demand_interval_varh_q34: number | null;
+    demand_interval_vah_q1234: number | null;
+    demand_watt_pos_total: number | null;
+    demand_watt_neg_total: number | null;    
+    demand_var_pos_total: number | null;    
+    demand_var_neg_total: number | null;    
+    demand_va_total: number | null;    
+}
 
 export interface ReadingsResponse {
     field: string;

@@ -18,17 +18,31 @@ type SparkSeries = {
     watts_total: number[];
     energy_interval_wh_q14: number[];
     energy_interval_wh_q23: number[];
+    energy_interval_varh_q12: number[];
+    energy_interval_varh_q34: number[];
+
+    demand_interval_wh_q14: number[];
+    demand_interval_wh_q23: number[];
+    demand_interval_varh_q12: number[];
+    demand_interval_varh_q34: number[];
+    demand_interval_vah_q1234: number[];
+    demand_watt_pos_total: number[];
+    demand_watt_neg_total: number[];    
+    demand_var_pos_total: number[];    
+    demand_var_neg_total: number[];    
+    demand_va_total: number[];        
 };
+
 
 function Sparkline({ values, strokeClass }: { values: number[]; strokeClass: string }) {
     const cleaned = values.filter(value => Number.isFinite(value));
     const trimmed = cleaned.slice(-36);
 
-    console.log("hahah")
+    console.log(values);
     if (trimmed.length < 2) {
         return (
-            <div className="h-10 flex items-center justify-center text-[10px] text-gray-500 bg-gray-800/60 rounded">
-                No data
+            <div className="h-10">
+
             </div>
         );
     }
@@ -274,7 +288,20 @@ export default function Device() {
                     'readings.frequency',
                     'readings.watts.total',
                     'energy.interval.wh.q14',
-                    'energy.interval.wh.q23'
+                    'energy.interval.wh.q23',
+                    'energy.interval.varh.q12',
+                    'energy.interval.varh.q34',            
+
+                    'demand.interval.wh.q14',
+                    'demand.interval.wh.q23',
+                    'demand.interval.varh.q12',
+                    'demand.interval.varh.q34',
+                    'demand.interval.vah.q1234',
+                    'demand.watt.pos.total',
+                    'demand.watt.neg.total',
+                    'demand.var.pos.total',
+                    'demand.var.neg.total',
+                    'demand.var.total',
                 ];
 
                 const responses = await Promise.all(
@@ -300,7 +327,20 @@ export default function Device() {
                     frequency: seriesMap.get('readings.frequency') || [],
                     watts_total: seriesMap.get('readings.watts.total') || [],
                     energy_interval_wh_q14: seriesMap.get('energy.interval.wh.q14') || [],
-                    energy_interval_wh_q23: seriesMap.get('energy.interval.wh.q23') || []
+                    energy_interval_wh_q23: seriesMap.get('energy.interval.wh.q23') || [],
+                    energy_interval_varh_q12: seriesMap.get('energy.interval.varh.q12') || [],
+                    energy_interval_varh_q34: seriesMap.get('energy.interval.varh.q34') || [],
+
+                    demand_interval_wh_q14: seriesMap.get('demand.interval.wh.q14') || [],
+                    demand_interval_wh_q23: seriesMap.get('demand.interval.wh.q23') || [],
+                    demand_interval_varh_q12: seriesMap.get('demand.interval.varh.q12') || [],
+                    demand_interval_varh_q34: seriesMap.get('demand.interval.varh.q34') || [],
+                    demand_interval_vah_q1234: seriesMap.get('demand.interval.vah.q1234') || [],
+                    demand_watt_pos_total: seriesMap.get('demand.watt.pos.total') || [],
+                    demand_watt_neg_total: seriesMap.get('demand.watt.neg.total') || [],
+                    demand_var_pos_total: seriesMap.get('demand.var.pos.total') || [],
+                    demand_var_neg_total: seriesMap.get('demand.var.neg.total') || [],
+                    demand_va_total: seriesMap.get('demand.var.total') || [],                       
                 });
             } catch (err) {
                 console.error(err);
@@ -351,45 +391,18 @@ export default function Device() {
             {/* Header */}
             <div className="bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                    <button
+                    {/* <button
                         onClick={() => navigate('/facility')}
                         className="text-gray-400 hover:text-white transition-colors"
                     >
                         ← Back
-                    </button>
+                    </button> */}
                     <div>
                         <h1 className="text-2xl font-bold text-white">{device.device_name}</h1>
                         <span className={`inline-block mt-2 px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(device.status)}`}>
                             {device.status}
                         </span>
                     </div>
-                </div>
-                <div className="flex items-center gap-3">
-                    <button 
-                        onClick={() => navigate('/settings')}
-                        type="button"
-                        aria-label="Settings"
-                        className="text-gray-400 hover:text-white transition-colors"
-                    >
-                            <svg
-                                viewBox="0 0 24 24"
-                                className="h-5 w-5"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.6"
-                                strokeLinecap="round"
-                                aria-hidden="true"
-                            >
-                                <path d="M12 9.75a2.25 2.25 0 1 0 0 4.5 2.25 2.25 0 0 0 0-4.5Z" />
-                                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06A2 2 0 1 1 7.04 3.4l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V2a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-                            </svg>
-                    </button>
-                    <button
-                        onClick={handleLogout}
-                        className="text-gray-400 hover:text-white text-sm transition-colors"
-                    >
-                        Sign out
-                    </button>
                 </div>
             </div>
 
@@ -451,68 +464,59 @@ export default function Device() {
                         // Grid View
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Voltage AN</p>
+                                <p className="text-gray-400 text-sm mb-2">Voltage</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.voltage_a, 'V')}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Voltage BN</p>
-                                <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.voltage_b, 'V')}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Voltage CN</p>
-                                <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.voltage_c, 'V')}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Frequency</p>
-                                <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.frequency, 'Hz', 2)}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Current A</p>
-                                <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.current_a, 'A')}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Current B</p>
-                                <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.current_b, 'A')}
-                                </p>
-                            </div>
-                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Current C</p>
-                                <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.current_c, 'A')}
+                                    <SparkRow label="Phase AN" unit="V" value={device.key_readings.voltage_a} values={sparkData?.voltage_a || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="Phase BN" unit="V" value={device.key_readings.voltage_b} values={sparkData?.voltage_b || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="Phase CN" unit="V" value={device.key_readings.voltage_c} values={sparkData?.voltage_c || []} strokeClass="text-blue-400" />
                                 </p>
                             </div>
 
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Watts Total</p>
+                                <p className="text-gray-400 text-sm mb-2">Current</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.watts_total, 'W')}
+                                    <SparkRow label="Phase A" unit="A" value={device.key_readings.current_a} values={sparkData?.current_a || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="Phase B" unit="A" value={device.key_readings.current_b} values={sparkData?.current_b || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="Phase C" unit="A" value={device.key_readings.current_c} values={sparkData?.current_c || []} strokeClass="text-blue-400" />
                                 </p>
                             </div>
                             <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Interval Wh Q14</p>
+                                <p className="text-gray-400 text-sm mb-2">Power</p>
                                 <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.energy_interval_wh_q14, 'Wh')}
+                                    <SparkRow label="Watts Total" unit="W" value={device.key_readings.watts_total} values={sparkData?.watts_total || []} strokeClass="text-blue-400" />
                                 </p>
                             </div>
-                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
-                                <p className="text-gray-400 text-sm mb-2">Interval Wh Q23</p>
-                                <p className="text-2xl font-bold text-gray-100">
-                                    {formatReadingWithUnit(device.key_readings.energy_interval_wh_q23, 'Wh')}
-                                </p>
-                            </div>  
 
-                            
+                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                <p className="text-gray-400 text-sm mb-2">Demand</p>
+                                <p className="text-2xl font-bold text-gray-100">
+                                    <SparkRow label="Watts Pos Total" unit="W" value={device.key_readings.demand_watt_pos_total} values={sparkData?.demand_watt_pos_total || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="Watts Neg Total" unit="W" value={device.key_readings.demand_watt_neg_total} values={sparkData?.demand_watt_neg_total || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="VAR Neg Total" unit="VAR" value={device.key_readings.demand_var_pos_total} values={sparkData?.demand_var_neg_total || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="VAR Neg Total" unit="VAR" value={device.key_readings.demand_var_neg_total} values={sparkData?.demand_var_neg_total || []} strokeClass="text-blue-400" />
+                                </p>
+                            </div>      
+
+                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                <p className="text-gray-400 text-sm mb-2">Demand Interval</p>
+                                <p className="text-2xl font-bold text-gray-100">
+                                    <SparkRow label="Watts Pos Total" unit="W" value={device.key_readings.demand_interval_wh_q14} values={sparkData?.demand_interval_wh_q14 || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="Watts Neg Total" unit="W" value={device.key_readings.demand_interval_wh_q23} values={sparkData?.demand_interval_wh_q23 || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="VAR Neg Total" unit="VAR" value={device.key_readings.demand_interval_varh_q12} values={sparkData?.demand_interval_varh_q12 || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="VAR Neg Total" unit="VAR" value={device.key_readings.demand_interval_varh_q34} values={sparkData?.demand_interval_varh_q34 || []} strokeClass="text-blue-400" />
+                                </p>
+                            </div>                                                        
+
+
+                            <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                                <p className="text-gray-400 text-sm mb-2">Energy Interval</p>
+                                <p className="text-2xl font-bold text-gray-100">
+                                    <SparkRow label="Wh Q14" unit="Wh" value={device.key_readings.energy_interval_wh_q14} values={sparkData?.energy_interval_wh_q14 || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="Wh Q14" unit="Wh" value={device.key_readings.energy_interval_wh_q23} values={sparkData?.energy_interval_wh_q23 || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="VARh Q12" unit="Varh" value={device.key_readings.energy_interval_varh_q12} values={sparkData?.energy_interval_varh_q12 || []} strokeClass="text-blue-400" />
+                                    <SparkRow label="VARh Q34" unit="Varh" value={device.key_readings.energy_interval_varh_q34} values={sparkData?.energy_interval_varh_q34 || []} strokeClass="text-blue-400" />
+                                </p>
+                            </div>
                                                       
                         </div>
                     ) : (
@@ -693,9 +697,11 @@ export default function Device() {
                         <div className="flex items-start justify-between gap-4 mb-4">
                             <div>
                                 <h3 className="text-lg font-gray-400 mt-1">
-                                    <p>
-                                        {selectedWaveform?.trigger_type} * {new Date(selectedWaveform?.trigger_time).toLocaleString()}
-                                    </p>
+                                    {selectedWaveform && (
+                                        <p>
+                                            {selectedWaveform?.trigger_type} * {new Date(selectedWaveform?.trigger_time).toLocaleString()}
+                                        </p>
+                                    )}
                                 </h3>
                             </div>
                             <button

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { login } from '../api';
+import { loginrequest } from '../api';
+import { useAuth } from '../AuthContext';
 
 interface LoginProps {
     onLogin?: (user: { name: string; uid: string; devices: string[] }) => void;
@@ -12,15 +13,17 @@ export default function Login({ onLogin }: LoginProps) {
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
-    
+    const { login } = useAuth();
+
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
         setError('');
         setLoading(true);
 
         try {
-            const data = await login(username, password);
+            const data = await loginrequest(username, password);
             onLogin?.(data);
+            login(data.token, data.username, data.uid);
             navigate('/facility');
         } catch {
             setError('Invalid username or password');

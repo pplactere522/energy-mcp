@@ -116,7 +116,7 @@ app.post('/auth/login', async (request, reply) => {
         { expiresIn: '24h' }
     );
 
-    return { token, name: user.name, uid: user.uid, devices: user.devices };
+    return { token, username: user.name, uid: user.uid, devices: user.devices };
 });
 
 // GET /auth/me

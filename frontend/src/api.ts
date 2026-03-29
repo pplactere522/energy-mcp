@@ -19,7 +19,7 @@ export function clearToken(){
     localStorage.removeItem('token')
 }
 
-export async function login(username: string, password: string) {
+export async function loginrequest(username: string, password: string) {
     const response = await fetch(`${API_URL}/auth/login`, {
         method: "POST",
         headers: { 'Content-Type': 'application/json'},

@@ -203,8 +203,9 @@ export default function Facility() {
                         {facility?.name} • {facility?.devices?.length || 0} devices
                     </p>
                 </div>
-
-                <div className="flex items-center gap-3">
+                
+                {/* Cool  gear drawing did not delete maybe use another time */}
+                {/* <div className="flex items-center gap-3">
                     <button 
                         onClick={() => navigate('/settings')}
                         type="button"
@@ -224,13 +225,8 @@ export default function Facility() {
                                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06A2 2 0 1 1 7.04 3.4l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V2a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
                             </svg>
                     </button>                
-                    <button
-                        onClick={handleLogout}
-                        className="text-gray-400 hover:text-white text-sm transition-colors"
-                    >
-                        Sign out
-                    </button>
-                </div>
+                </div> */}
+                
             </div>
 
             {/* Content */}
