@@ -1,0 +1,76 @@
+import { useState } from 'react';
+import { streamChat } from '../api';
+
+export interface Message {
+    role: 'user' | 'assistant';
+    content: string;
+}
+
+export interface ChatContext {
+    page: 'facility' | 'device';
+    facilityData?: {
+        uid: string;
+        name: string;
+        devices: Array<{ device_id: string; status: string; anomalies: number; pq_events: number }>;
+    };
+    deviceData?: {
+        device_id: string;
+        device_name?: string;
+        status: string;
+        anomaly_count: number;
+        pq_event_count: number;
+    };
+}
+
+export function useChat(context?: ChatContext) {
+    const [messages, setMessages] = useState<Message[]>([]);
+    const [input, setInput] = useState('');
+    const [loading, setLoading] = useState(false);
+
+    async function handleSend(e: React.FormEvent) {
+        e.preventDefault();
+        if (!input.trim() || loading) return;
+
+        const userMessage = input.trim();
+        setInput('');
+        setLoading(true);
+
+        const newMessages: Message[] = [
+            ...messages,
+            { role: 'user', content: userMessage }
+        ];
+        setMessages(newMessages);
+        setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
+
+        try {
+            const history = newMessages.map(m => ({
+                role: m.role,
+                content: m.content
+            }));
+
+            let fullResponse = '';
+            for await (const chunk of streamChat(userMessage, history, context)) {
+                fullResponse = chunk;
+                setMessages(prev => {
+                    const updated = [...prev];
+                    updated[updated.length - 1] = { role: 'assistant', content: fullResponse };
+                    return updated;
+                });
+            }
+        } catch (err) {
+            console.error('Chat error:', err);
+            setMessages(prev => {
+                const updated = [...prev];
+                updated[updated.length - 1] = {
+                    role: 'assistant',
+                    content: 'Sorry, something went wrong. Please try again.'
+                };
+                return updated;
+            });
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    return { messages, input, setInput, loading, handleSend };
+}

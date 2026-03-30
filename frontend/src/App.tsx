@@ -38,7 +38,6 @@ export default function App() {
             <BrowserRouter>
                 <Routes>
                     <Route path="/login" element={<Login />} />
-                    <Route path="/chat" element={<Chat user={{ name: 'User', uid: '', devices: [] }} onLogout={() => {}} />} />
                     <Route
                         path="/facility"
                         element={
@@ -55,6 +54,15 @@ export default function App() {
                             </ProtectedRoute>
                         }
                     />
+
+                    <Route
+                        path="/chat"
+                        element={
+                            <ProtectedRoute>
+                                <Chat />
+                            </ProtectedRoute>
+                        }
+                    />                    
                     <Route path="/" element={<Navigate to="/login" replace />} />
                 </Routes>
             </BrowserRouter>
