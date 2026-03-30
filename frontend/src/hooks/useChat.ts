@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { streamChat } from '../api';
+import { addChatSession, updateChatSessionResponse } from './useChatHistory';
 
 export interface Message {
     role: 'user' | 'assistant';
@@ -32,6 +33,7 @@ export function useChat(context?: ChatContext) {
         if (!input.trim() || loading) return;
 
         const userMessage = input.trim();
+        const session = addChatSession(userMessage);
         setInput('');
         setLoading(true);
 
@@ -57,8 +59,10 @@ export function useChat(context?: ChatContext) {
                     return updated;
                 });
             }
+            updateChatSessionResponse(session.id, fullResponse);
         } catch (err) {
             console.error('Chat error:', err);
+            updateChatSessionResponse(session.id, 'Sorry, something went wrong. Please try again.');
             setMessages(prev => {
                 const updated = [...prev];
                 updated[updated.length - 1] = {

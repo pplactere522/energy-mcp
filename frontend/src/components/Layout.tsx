@@ -1,28 +1,18 @@
-import { NavLink, useNavigate } from "react-router-dom";
-import { useState, type JSX } from "react";
+import { useNavigate } from "react-router-dom";
+import { type JSX } from "react";
 import { clearToken } from "../api";
 import { useAuth } from "../AuthContext";
+import { useChatHistory } from "../hooks/useChatHistory";
+import SidebarNavLink from "./SidebarNavLink";
 
 interface LayoutProps {
     children: React.ReactNode;
 }
 
-interface ChatSession {
-    id: string;
-    title: string;
-    date: string;
-}
-
 export default function Layout({ children }: LayoutProps): JSX.Element {
     const navigate = useNavigate();
     const { user }  = useAuth();
-    
-    // [TODO] placeholder chat history - wire up to real data later
-    const chatHistory: ChatSession[] = [
-        { id: '1', title: 'Peak voltage March 2', date: 'Today' },
-        { id: '2', title: 'Anomaly count this month', date: 'Yesterday' },
-        { id: '3', title: 'Power factor analysis', date: 'Mar 25' },
-    ];
+    const chatHistory = useChatHistory();
 
     function handleLogout() {
         clearToken();
@@ -42,40 +32,16 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
 
                 {/* Nav links */}
                 <div className="p-3 border-b border-gray-800">
-                    <NavLink
-                        to="/facility"
-                        className={({ isActive }) =>
-                            `flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors ${
-                                isActive
-                                    ? 'bg-blue-600 text-white'
-                                    : 'text-gray-400 hover:text-white hover:bg-gray-800'
-                            }`
-                        }
-                    >
-                        🏭 Facility
-                    </NavLink>
+                    <SidebarNavLink to="/facility" label="🏭 Facility" />
 
-                    <NavLink
-                        to="/Chat"
-                        className={({ isActive }) =>
-                            `flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors ${
-                                isActive
-                                    ? 'bg-blue-600 text-white'
-                                    : 'text-gray-400 hover:text-white hover:bg-gray-800'
-                            }`
-                        }
-                    >
-                        💬 Chat
-                    </NavLink>                    
+                    <SidebarNavLink to="/chat" label="💬 Chat" />
                 </div>
 
                 {/* Chat history */}
                 <div className="flex-1 overflow-y-auto p-3">
-                    <p className="text-gray-500 text-xs uppercase tracking-wider mb-2 px-2">
-                        Chat History
-                    </p>
+                    <SidebarNavLink to="/chathistory" label="📜 Chat History" />
                     <div className="space-y-1">
-                        {chatHistory.map(session => (
+                        {chatHistory.slice(0, 5).map(session => (
                         <button
                             key={session.id}
                             className="w-full text-left px-3 py-2 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
@@ -89,12 +55,10 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
 
                 {/* Bottom - settings + logout */}
                 <div className="p-3 border-t border-gray-800 space-y-1">
-                    <button className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition-colors">
-                        ⚙️ Settings
-                    </button>
+                    <SidebarNavLink to="/settings" label="⚙️ Settings" />
                     <button
                         onClick={handleLogout}
-                        className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-gray-400 hover:text-red-400 hover:bg-gray-800 transition-colors"
+                        className="w-full flex items-center gap-2 px-3 h-12 rounded-lg text-sm text-gray-400 hover:text-red-400 hover:bg-gray-800 transition-colors"
                     >
                         🚪 Logout
                     </button>

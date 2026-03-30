@@ -5,7 +5,9 @@ import Login from './components/Login';
 import Facility from './components/Facility';
 import Device from './components/Device';
 import Chat from './components/Chat';
+import ChatHistory from './components/ChatHistory';
 import Layout from './components/Layout';
+import Settings from './components/Settings';
 import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
@@ -62,7 +64,25 @@ export default function App() {
                                 <Chat />
                             </ProtectedRoute>
                         }
-                    />                    
+                    />          
+
+                    <Route
+                        path="/chathistory"
+                        element={
+                            <ProtectedRoute>
+                                <ChatHistory />
+                            </ProtectedRoute>
+                        }
+                    />  
+
+                    <Route
+                        path="/settings"
+                        element={
+                            <ProtectedRoute>
+                                <Settings />
+                            </ProtectedRoute>
+                        }
+                    />                                                            
                     <Route path="/" element={<Navigate to="/login" replace />} />
                 </Routes>
             </BrowserRouter>
