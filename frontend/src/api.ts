@@ -125,3 +125,13 @@ export async function getWaveformSamples(id: string) {
     if (!response.ok) throw new Error('Failed to fetch waveform samples');
     return response.json();
 }
+
+// [TODO] Move to actual api calls eventually
+export function saveSettings(settings: object) {
+    localStorage.setItem('settings', JSON.stringify(settings));
+}
+
+export function loadSettings() {
+    const raw = localStorage.getItem('settings');
+    return raw ? JSON.parse(raw) : null;
+}

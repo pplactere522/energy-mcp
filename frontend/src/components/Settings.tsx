@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../AuthContext';
 import { useNavigate } from 'react-router-dom';
 import ChatWindow from './ChatWindow.tsx';
+import { saveSettings, loadSettings } from '../api';
 
 type Theme = 'dark' | 'darker' | 'slate';
 type AIModel = 'openai' | 'ollama'
@@ -28,8 +29,27 @@ export default function Settings() {
     // Save feedback
     const [saved, setSaved] = useState(false);
     
+    useEffect(() => {
+        const saved = loadSettings();
+        if (saved) {
+            setName(saved.name || user?.username || '');
+            setEmail(saved.email || '');
+            setNotifyAnomalies(saved.notifyAnomalies ?? true);
+            setNotifyPQEvents(saved.notifyPQEvents ?? true);
+            setNotifyReports(saved.notifyReports ?? false);
+            setAiModel(saved.aiModel || 'openai');        
+        }
+    }, []);
+
     function handleSave() {
         // placeholder - wire to backend later
+        saveSettings({
+            name,
+            email, 
+            notifyAnomalies,
+            notifyPQEvents,
+            aiModel,
+        });
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
     }
