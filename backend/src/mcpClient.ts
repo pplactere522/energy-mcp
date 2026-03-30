@@ -312,10 +312,23 @@ export class EnergyMCPClient {
     }
 
     private buildMessages(message: string, history: any[], uid: string, context: any): Message[] {
-        const systemPrompt = SYSTEM_PROMPT + `\n\nThe customer's UID is ${uid}. Always use this automatically. Never ask for it or mention it.`;
+        let systemPrompt = SYSTEM_PROMPT + `\n\nThe customer's UID is ${uid}. Always use this automatically. Never ask for it or mention it.`;
         
         if (context) {
-
+            systemPrompt += `\n\nCurrent context: The user is on the ${context.page} page.`;
+            
+            if (context.page === 'facility') {
+                systemPrompt += ` They are viewing their facility "${context.name}" which has ${context.devices.length} devices.`;
+                systemPrompt += ` Available devices: ${context.devices.map((d: any) => 
+                    `${d.device_name || d.device_id} (id: ${d.device_id}, status: ${d.status})`
+                ).join(', ')}.`;
+                systemPrompt += ` If the user asks about a specific device by name, use the matching device_id automatically.`;
+            }
+            
+            if (context.page === 'device') {
+                systemPrompt += ` They are viewing device "${context.device_name || context.device_id}" (device_id: ${context.device_id}, status: ${context.status}).`;
+                systemPrompt += ` Always use device_id "${context.device_id}" automatically for all queries on this page.`;
+            }
         }
         
         const messages: Message[] = [

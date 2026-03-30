@@ -61,7 +61,7 @@ export default function ChatMessages({ messages, loading, compact = false, onExa
 
     const examplePrompts = [
         "What was my max voltage last week?",
-        "Show me a chart of my voltage AN for January",
+        "Show me a chart of my voltage A for January",
         "Did I have any sag events this month?",
         "Did I have any PF anomalies last month?",
         "Tell me about the features supported with EnergyPQA.com?",

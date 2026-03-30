@@ -7,21 +7,27 @@ export interface Message {
     content: string;
 }
 
-export interface ChatContext {
-    page: 'facility' | 'device';
-    facilityData?: {
-        uid: string;
-        name: string;
-        devices: Array<{ device_id: string; status: string; anomalies: number; pq_events: number }>;
-    };
-    deviceData?: {
-        device_id: string;
-        device_name?: string;
-        status: string;
-        anomaly_count: number;
-        pq_event_count: number;
-    };
+interface FacilityContext {
+    page: 'facility';
+    name: string;
+    devices: Array<{ device_id: string; device_name?: string; status: string; }>;
 }
+
+interface DeviceContext {
+    page: 'device';
+    device_id: string;
+    device_name?: string;
+    status: string;
+}
+
+interface SettingsContext {
+    page: 'settings';
+    device_id: string;
+    device_name?: string;
+    status: string;
+}
+
+export type ChatContext = FacilityContext | DeviceContext | SettingsContext;
 
 export function useChat(context?: ChatContext) {
     const [messages, setMessages] = useState<Message[]>([]);

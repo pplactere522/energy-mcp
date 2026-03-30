@@ -431,19 +431,14 @@ export default function Facility() {
             </div>
 
             {/* Chat Window */}
-            <ChatWindow context={{
+            <ChatWindow context={facility ? {
                 page: 'facility',
-                facilityData: facility ? {
-                    uid: facility.uid,
-                    name: facility.name,
-                    devices: facility.devices.map(d => ({
-                        device_id: d.device_id,
-                        status: d.status,
-                        anomalies: d.anomalies,
-                        pq_events: d.pq_events
-                    }))
-                } : undefined
-            }} />
+                name: facility.name,
+                devices: facility.devices.map(d => ({
+                    device_id: d.device_id,
+                    status: d.status,
+                }))
+            } : undefined}/>
         </div>
     );
 }

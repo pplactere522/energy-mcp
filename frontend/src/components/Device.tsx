@@ -733,15 +733,12 @@ export default function Device() {
             )}
 
             {/* Chat Window */}
-            <ChatWindow context={{ 
+            <ChatWindow context={device ? { 
                 page: 'device',
-                deviceData: device ? {
-                    device_id: device.device_id,
-                    status: device.status,
-                    anomaly_count: device.anomaly_count,
-                    pq_event_count: device.pq_event_count                    
-                } : undefined
-            }}/>
+                device_id: device.device_id,
+                device_name: device.device_name,
+                status: device.status,
+            }: undefined}/>
         </div>
     );
 }
