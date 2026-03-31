@@ -97,10 +97,44 @@ export function getWaveformSamples(id: number) {
     `).all(id, 1);
 }
 
-export function getMeterInfo(uid: string, deviceId: string) {
+interface MeterInfo {
+    name: string;
+    serial: string;
+    location: string;
+}
+export function getMeterInfo(uid: string, deviceId: string): MeterInfo | undefined {
     return db.prepare(`
         SELECT name, serial, location 
         FROM devices 
         WHERE uid = ? AND device_id = ?
-    `).get(uid, deviceId);
+    `).get(uid, deviceId) as MeterInfo | undefined;
+}
+
+export function getCompareReadings(
+  uid: string,
+  deviceIds: string[],
+  field: string,
+  hours: number
+): { device_id: string; timestamp: string; value: number }[] {
+  const placeholders = deviceIds.map(() => '?').join(', ');
+  const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000)
+    .toISOString()
+    .replace('T', ' ')
+    .slice(0, 19);
+
+  const stmt = db.prepare(`
+    SELECT device_id, timestamp, value
+    FROM histlog
+    WHERE uid = ?
+      AND device_id IN (${placeholders})
+      AND field = ?
+      AND timestamp >= ?
+    ORDER BY timestamp ASC
+  `);
+
+  return stmt.all(uid, ...deviceIds, field, cutoff) as {
+    device_id: string;
+    timestamp: string;
+    value: number;
+  }[];
 }

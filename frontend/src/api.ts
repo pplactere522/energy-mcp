@@ -135,3 +135,28 @@ export function loadSettings() {
     const raw = localStorage.getItem('settings');
     return raw ? JSON.parse(raw) : null;
 }
+
+export interface CompareData {
+    field: string;
+    hours: number;
+    nameMap: Record<string, string>;
+    data: Record<string, { timestamp: string; value: number }[]>;
+ }
+
+ export async function fetchCompareReadings(
+    deviceIds: string[],
+    field: string,
+    hours: number
+ ): Promise<CompareData> {
+
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const response = await fetch(
+        `${API_URL}/compare?devices=${deviceIds.join(',')}&field=${encodeURIComponent(field)}&hours=${hours}`,
+        { headers: { Authorization: `Bearer ${getToken()}` } }
+    );
+
+    if(!response.ok) throw new Error('Field to fetch comparison data');
+    return response.json();
+ }

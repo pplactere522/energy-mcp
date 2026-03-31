@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { fastify } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
@@ -6,7 +6,16 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as dotenv from 'dotenv';
 import { EnergyMCPClient } from './mcpClient.js';
-import { getMeterInfo, getFacilityDevices, getLatestReadings, getAnomalyCount, getPQEventCount, getDeviceStatus, getRecentReadings, getWaveformEvents, getWaveformSamples } from './db.js';
+import { getMeterInfo, 
+    getFacilityDevices,
+     getLatestReadings,
+      getAnomalyCount,
+       getPQEventCount,
+        getDeviceStatus,
+         getRecentReadings,
+          getWaveformEvents,
+           getWaveformSamples,
+            getCompareReadings } from './db.js';
 
 dotenv.config();
 
@@ -291,6 +300,48 @@ app.get('/device/:deviceId/readings', { preHandler: authenticate }, async (reque
 
     const readings = getRecentReadings(user.uid, deviceId, field, parseInt(hours || '24'));
     return { field, device_id: deviceId, readings };
+});
+
+app.get('/compare', { preHandler: authenticate }, async (request, reply) => {
+    const user = (request as any).user;
+    const { devices, field, hours } = request.query as {
+        devices: string;
+        field: string;
+        hours?: string;
+    };
+
+    if (!devices || !field) {
+        return reply.status(400).send({ error: 'devices and field are required' });
+    }
+
+    const deviceIds = devices.split(',').map((d) => d.trim()).filter(Boolean);
+    const hoursNum = parseInt(hours ?? '24', 10);
+
+    if (deviceIds.length < 1 || deviceIds.length > 10) {
+        return reply.status(400).send({ error: 'Provide between 1 and 10 devices' });
+    }
+
+    const rows = getCompareReadings(user.uid, deviceIds, field, hoursNum);
+    console.log(rows);
+    // Group by device_id
+    const grouped: Record<string, { timestamp: string; value: number }[]> = {};
+    for (const row of rows) {
+        if (!grouped[row.device_id]) 
+            grouped[row.device_id] = [];
+        grouped[row.device_id].push({
+        timestamp: row.timestamp,
+        value: row.value,
+        });
+    }
+
+    // Fetch friendly names
+    const deviceInfos = deviceIds.map((id) => getMeterInfo(user.uid, id));
+    const nameMap: Record<string, string> = {};
+    deviceIds.forEach((id, i) => {
+        nameMap[id] = deviceInfos[i]?.name ?? id;
+    });
+
+    return reply.send({ field, hours: hoursNum, nameMap, data: grouped });
 });
 
 function get_readings(latest: any) {

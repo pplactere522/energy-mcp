@@ -8,6 +8,7 @@ import Chat from './components/Chat';
 import ChatHistory from './components/ChatHistory';
 import Layout from './components/Layout';
 import Settings from './components/Settings';
+import Compare from './components/Compare';
 import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
@@ -82,7 +83,16 @@ export default function App() {
                                 <Settings />
                             </ProtectedRoute>
                         }
-                    />                                                            
+                    />
+
+                    <Route 
+                        path="/compare"
+                        element={
+                            <ProtectedRoute>
+                                <Compare />
+                            </ProtectedRoute>
+                        }
+                    />                                                  
                     <Route path="/" element={<Navigate to="/login" replace />} />
                 </Routes>
             </BrowserRouter>

@@ -33,6 +33,7 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
                 {/* Nav links */}
                 <div className="p-3 border-b border-gray-800">
                     <SidebarNavLink to="/facility" label="🏭 Facility" />
+                    <SidebarNavLink to="/compare" label="⚖️ Compare" />
 
                     <SidebarNavLink to="/chat" label="💬 Chat" />
                 </div>
