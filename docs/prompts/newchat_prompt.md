@@ -21,7 +21,7 @@ Built as a learning project using the HuggingFace MCP Servers course.
 - **AI:** OpenAI GPT-4o-mini (switchable to local Ollama via `.env USE_OPENAI` flag)
 - **MCP Servers:** Python, stdio transport
 - **Databases:**
-  - SQLite (fake InfluxDB: `histlog`, `wave_log`, `pq_log`, `device_latest`, `device_anomaly_summary`, `device_fields`, `meters`)
+  - SQLite (fake InfluxDB: `histlog`, `wave_log`, `pq_log`, `device_latest`, `device_anomaly_summary`, `device_fields`, `devices`)
   - ChromaDB (RAG)
 - Python virtual environment in **root folder** (not backend/)
 
@@ -49,17 +49,32 @@ energy-mcp/
 │   └── ...
 ├── frontend/
 │   ├── src/
+│   │   ├── assets/
 │   │   ├── components/
-│   │   │   ├── Chat.tsx
-│   │   │   ├── Login.tsx
-│   │   │   ├── Facility.tsx
+│   │   │   ├── Chat.tsx              ← full page chat, no props (uses useAuth + useChat)
+│   │   │   ├── ChatHistory.tsx       ← chat history component
+│   │   │   ├── ChatMessages.tsx      ← shared message UI (compact prop for overlay)
+│   │   │   ├── ChatWindow.tsx        ← collapsible overlay, accepts context prop
 │   │   │   ├── Device.tsx
-│   │   │   └── Layout.tsx       ← new global layout with sidebar + header
-│   │   ├── AuthContext.tsx       ← new React auth context
+│   │   │   ├── Facility.tsx
+│   │   │   ├── Layout.tsx            ← global layout: sidebar + header
+│   │   │   ├── Login.tsx
+│   │   │   ├── Settings.tsx          ← settings page (localStorage only)
+│   │   │   └── SidebarNavLink.tsx    ← wraps NavLink
+│   │   ├── hooks/
+│   │   │   ├── useChat.ts            ← shared hook: messages, input, loading, handleSend
+│   │   │   └── useChatHistory.ts     ← chat history hook
+│   │   ├── utilities/
+│   │   │   ├── DeviceData.tsx        ← shared device interfaces/types
+│   │   │   └── SparkUtils.ts         ← sparkline utilities
 │   │   ├── api.ts
-│   │   └── App.tsx
+│   │   ├── App.css
+│   │   ├── App.tsx
+│   │   ├── AuthContext.tsx           ← React auth context
+│   │   ├── index.css
+│   │   └── main.tsx
 │   └── package.json
-├── venv/                         ← venv is in ROOT, always activate from here
+├── venv/                             ← venv is in ROOT, always activate from here
 └── .gitignore
 ```
 
@@ -72,32 +87,34 @@ energy-mcp/
 - Fields: `uid`, `device_id`, `field`, `measurement`, `value`, `timestamp`
 - Indexes exist on key fields
 
-### `device_latest` ← NEW
+### `device_latest`
 - Pre-computed latest reading per uid/device/field
 - Replaces correlated subquery on histlog
 - PRIMARY KEY: `(uid, device_id, field)`
-- Populated once by `seed_db.py`, no live updates needed for demo
+- Populated once by `seed_db.py`
 
-### `device_anomaly_summary` ← NEW
+### `device_anomaly_summary`
 - Pre-computed monthly anomaly counts per device
 - Fields: `uid`, `device_id`, `month` (YYYY-MM), `voltage_anomalies`, `pf_anomalies`
 - PRIMARY KEY: `(uid, device_id, month)`
 - Replaces full histlog scans in `getAnomalyCount`
 
-### `device_fields` ← NEW
+### `device_fields`
 - Pre-computed distinct fields per uid/device
-- Fixes `get_available_fields` MCP tool timeout on large db
+- Fixes `get_available_fields` MCP tool timeout
 - PRIMARY KEY: `(uid, device_id, field)`
+- Populated from `fields` dict in `seed_db.py` — NOT from histlog scan
 
-### `meters` ← NEW
+### `devices` (was `meters`)
 - Device/meter reference table — friendly names, serials
 - Fields: `uid`, `device_id`, `name`, `serial`, `location`, `install_date`
 - PRIMARY KEY: `(uid, device_id)`
+- Seeded via loop using `device_ids` dict — names auto-incremented `dev_01`...`dev_n`, serials `00000001`...`0000000n`
 - No formal foreign key needed in SQLite (disabled by default)
-- Used to display meter names instead of raw device_id in UI and AI responses
 
 ### `wave_log`
-- Waveform events. NOTE: column is `trigger_time` not `timestamp`, `trigger_type` not `type`
+- Waveform events
+- NOTE: column is `trigger_time` not `timestamp`, `trigger_type` not `type`
 
 ### `pq_log`
 - Power quality events
@@ -107,7 +124,7 @@ energy-mcp/
 ## Key db.ts Query Functions
 
 ```typescript
-// Fast — hits device_latest (3 rows per device)
+// Fast — hits device_latest
 getLatestReadings(uid, deviceId)
 
 // Fast — hits device_anomaly_summary
@@ -116,29 +133,27 @@ getAnomalyCount(uid, deviceId)
 // Fast — hits device_latest for last_seen
 getFacilityDevices(uid)
 
-// New — joins meters table
+// Joins devices table for friendly name
 getMeterInfo(uid, deviceId): { name, serial, location } | undefined
 
 // Fine as-is
 getPQEventCount(uid, deviceId)
-getRecentReadings(uid, deviceId, field, hours)   // used for sparklines
+getRecentReadings(uid, deviceId, field, hours)  // sparklines
 getWaveformEvents(uid, deviceId, limit)
 ```
 
-All functions use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType` or `as any`.
+All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType` or `as any`.
 
 ---
 
 ## MCP Tools (`server_db.py`)
 
 - `query_readings` — query histlog with filters
-  - Params: `uid` (required), `field` (required), `device_id` (optional — omit to query all devices), `measurement`, `date_from`, `date_to`, `aggregation`
-  - Returns device name from `meters` table (not raw device_id)
-  - If `device_id` omitted: queries all devices, returns aggregate
-- `get_devices` ← NEW — resolves friendly meter names to device_id
-  - AI calls this when user mentions a device by name e.g. "Main Panel"
-  - Queries `meters` table
-- `get_available_fields` — queries `device_fields` table (NOT histlog — was timing out)
+  - Params: `uid` (required), `field` (required), `device_id` (optional), `measurement`, `date_from`, `date_to`, `aggregation`
+  - Returns device name from `devices` table (not raw device_id)
+  - If `device_id` omitted: queries all devices
+- `get_devices` — resolves friendly meter names to device_id, queries `devices` table
+- `get_available_fields` — queries `device_fields` table (NOT histlog)
 - `get_readings_chart` — matplotlib chart (ImageContent + JSON download URL)
 - `get_trigger_events` — waveform events with RMS
 - `plot_waveform` — waveform chart
@@ -154,66 +169,77 @@ All functions use `better-sqlite3`. `.get()` returns `unknown` — cast with `as
 
 - `POST /auth/login`
 - `GET /auth/me`
-- `GET /facility` — returns devices with `device_name` from meters table
+- `GET /facility` — returns devices with `device_name` from devices table
 - `GET /device/:deviceId` — includes `recent_waveforms` (use `trigger_time`, `trigger_type`)
 - `GET /device/:deviceId/readings`
-- `GET /device/:deviceId/sparkline?field=...&hours=24` ← NEW — feeds sparkline charts
-- `POST /chat` — SSE streaming, accepts `{ message, history, context }` ← context is NEW
+- `GET /device/:deviceId/sparkline?field=...&hours=24`
+- `POST /chat` — SSE streaming, accepts `{ message, history, context }`
 - `GET /charts/:filename`
 - `GET /reports/:filename`
 
 ---
 
-## Chat Context Injection (IN PROGRESS)
+## Chat Architecture
 
-Context should be passed as a separate param to `/chat`, NOT appended to the user message.
+### Shared Code
+- `useChat.ts` — custom hook containing all chat logic: state (`messages`, `input`, `loading`), `handleSend`, context passing
+- `ChatMessages.tsx` — shared message bubble UI, `compact` prop toggles overlay vs full page styles
+- `ChatContext` type defined in `useChat.ts` using discriminated union:
 
-Backend builds system prompt dynamically:
-```typescript
-let systemPrompt = `You are an energy management assistant...`;
-if (context?.page === 'device') {
-    systemPrompt += `\nUser is viewing device: ${context.deviceData.name}, ID: ${context.deviceData.device_id}`;
-}
-if (context?.page === 'facility') {
-    systemPrompt += `\nUser is viewing facility with devices: ...`;
-}
-```
+### Context Injection
+- Context passed as separate param to `/chat` endpoint — NOT appended to user message
+- Backend (`mcpClient.ts`) builds system prompt dynamically per request:
+  - Facility page: includes all device names + IDs so AI can resolve names without tool call
+  - Device page: tells AI which device is active, always use that `device_id`
+- Discriminated union means check `context.page === 'facility'` not `context.facilityData`
 
-This keeps conversation history clean and context out of message history.
+### Chat.tsx
+- Full page, no props — gets user from `useAuth()`, chat from `useChat()`
+
+### ChatWindow.tsx
+- Collapsible overlay, accepts `context` prop
+- Passes context to `useChat(context)`
 
 ---
 
 ## Frontend Architecture
 
-### Auth
-- `AuthContext.tsx` — React context with `user`, `login()`, `logout()`
-- `useAuth()` hook used by any component needing user info
-- Token stored in `localStorage` via `api.ts` (`setToken`, `getToken`, `clearToken`)
-- Username/uid also stored in `localStorage`, restored on refresh via `useEffect`
+### Auth (`AuthContext.tsx`)
+- `AuthProvider` wraps entire app in `App.tsx`
+- `useAuth()` returns `{ user, login, logout }`
+- `login(token, username, uid)` — stores all three in localStorage
+- `logout()` — clears token + username + uid, navigate to `/login`
+- Token management stays in `api.ts` (`setToken`, `getToken`, `clearToken`)
 
 ### Routing (`App.tsx`)
 - `/login` — no sidebar
-- All protected routes wrapped in `ProtectedRoute` → `Layout`
-- `Layout` provides sidebar + header to all authenticated pages
+- All protected routes: `ProtectedRoute` → `Layout` → page component
+- Routes: `/facility`, `/device/:deviceId`, `/chat`, `/settings`
 
 ### Layout (`Layout.tsx`)
-- Left sidebar: nav links, chat history (placeholder), settings bottom
-- Top header: welcome username, settings icon, sign out button
-- `useAuth()` for username and logout
-- Children render in scrollable right panel
+- Left sidebar: nav links, chat history (placeholder), settings + logout at bottom
+- Top header: `Welcome, {user.username}`, settings icon, sign out
+- Uses `useAuth()` — no props needed
 
-### TypeScript Interface Pattern
-- Interface field names must match backend JSON keys exactly
-- Mismatched names silently return `undefined` at runtime
+### Settings (`Settings.tsx`)
+- Sections: User Profile, Notifications (toggles), AI Model selector, Account/logout
+- Theme section removed — not feasible to retrofit Tailwind hardcoded colors
+- Persisted to `localStorage` via `saveSettings()` / `loadSettings()` in `api.ts`
+- AI model preference stored but not yet wired to backend `.env` toggle
+
+### TypeScript Patterns
+- Interface field names must match backend JSON keys exactly — mismatches silently return `undefined`
 - Use `?` for optional fields
 - `better-sqlite3` `.get()` returns `unknown` — always cast
+- Discriminated unions preferred over optional nested objects for context types
 
 ### Sparklines
 - `Sparkline` component: pure SVG, `viewBox="0 0 1060 36"`, `w-full` fills container
-- `SparkRow` component: label + sparkline + value in flex row
-- Width determined by parent container — put in wide containers not 4-col grid
-- Data fetched via `/device/:deviceId/sparkline` endpoint
-- Fields mapped: `readings.voltage.an` → `voltage_an` key in sparkData state
+- `SparkRow`: label + sparkline + value in flex row
+- Width set by parent — use wide containers, NOT 4-col grid (makes lines short)
+- `loading` prop on `Sparkline` shows blank div instead of "No data" while fetching
+- Data fetched via `/device/:deviceId/sparkline`
+- Field key mapping: `readings.voltage.an` → `voltage_an`
 
 ---
 
@@ -227,41 +253,40 @@ This keeps conversation history clean and context out of message history.
 - Lazy matplotlib/numpy imports
 - `.env USE_OPENAI` toggles OpenAI vs Ollama
 - `.env PYTHON_PATH` ensures correct venv
+- Theme switching not implemented — requires CSS variables from day one
 
 ---
 
-## Fake Users
+## Seed Data (`seed_db.py`)
 
-- **pete** → `uid: u001`, devices: `dev001`, `dev002`
-- **john** → `uid: u002`, devices: `dev003`
-- **jane** → `uid: u003`, devices: `dev004`
-
-Password: `password123`
-
----
-
-## Current State
-
-- Fully working chat (streaming + tool calling)
-- Chart generation + download working
-- Facility dashboard with device names from meters table
-- Device page with sparklines on key readings
-- Global Layout with sidebar + header
-- Auth context replacing prop drilling
-- Winston logging
-- JWT auth
-- CSV reports
-- Anomaly detection
+- `uids`: `["u001", "u002", "u003", "u004"]`
+- `device_ids`: dict of uid → list of UUID device_ids (20 devices total)
+- `fields`: dict of field_name → (min, max) value range
+- `devices` table seeded via loop — counter increments globally across all uids
+- `device_fields` seeded from `fields.keys()` — fast, no histlog scan
+- `device_anomaly_summary` seeded via SQL aggregation — slow one-time run
+- `device_latest` seeded via window function or subquery — slow one-time run
+- Always run from `backend/db/` or adjust DB_PATH accordingly
 
 ---
 
-## Pending / In Progress
+## Known Issues / Gotchas
 
-- Context injection refactor (system prompt approach — not yet wired up fully)
-- `device_fields` table to fix `get_available_fields` timeout
-- Re-seed db to populate `device_anomaly_summary` (slow, let it run)
-- Chat history in sidebar (currently placeholder data)
-- Settings page (button exists, no page yet)
+- `wave_log` columns: use `trigger_time` and `trigger_type` (not `timestamp`/`type`)
+- Python timestamps written as `"YYYY-MM-DD HH:MM:SS"` — use `.replace(' ', 'T')` before `new Date()` in JS
+- Download link regex occasionally breaks
+- First chart slow (matplotlib cold start)
+- Root `readings.db` is stale — backend always uses `backend/db/readings.db`
+- venv is in root, not backend/ — doc previously said `cd backend` before activate which is wrong
+
+---
+
+## Pending / Next Steps
+
+- Test context injection end to end (code is in place, needs verification)
+- Wire AI model setting from Settings page to backend `.env` toggle
+- Chat history in sidebar (currently hardcoded placeholder)
+- Re-seed db if `device_anomaly_summary` or `device_latest` are empty
 
 ---
 
@@ -274,15 +299,6 @@ Password: `password123`
 - S3 chart storage
 - SSE transport for AWS
 - Real InfluxDB integration
-
----
-
-## Known Issues
-
-- Download link regex occasionally breaks
-- First chart slow (matplotlib cold start)
-- `wave_log` column mismatch: use `trigger_time` and `trigger_type` (not `timestamp`/`type`)
-- Timestamps from Python written as `"YYYY-MM-DD HH:MM:SS"` — use `.replace(' ', 'T')` in JS before passing to `new Date()`
 
 ---
 

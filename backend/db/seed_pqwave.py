@@ -3,6 +3,7 @@ import json
 import random
 import numpy as np
 from datetime import datetime, timedelta
+from seed_utils import device_ids
 
 conn = sqlite3.connect("readings.db")
 cursor = conn.cursor()
@@ -87,40 +88,6 @@ def generate_waveform(samples_per_cycle, frequency, amplitude, phase_offset=0,
 def calculate_rms(samples):
     return round(float(np.sqrt(np.mean(np.array(samples) ** 2))), 4)
 
-uids       = ["u001", "u002", "u003", "u004"]
-device_ids = {
-    "u001": 
-    [
-        "b9cb85ef-7837-405a-9238-d09d4b40d52a",
-        "6e395331-9e73-4df7-a279-062d8a5a60ab",
-        "b44e5469-9dbe-47f0-9cb8-1e70c8af4c20",
-        "ecb1e3ec-fcf5-400d-b923-5551441a2439",
-        "ebd9c887-c458-4fd1-9a50-3c4befb63451",
-        "f4fbc8f1-e2ad-4362-9d54-60cc760f059c",
-        "3abc4b55-0a51-46e4-9172-1a424813f459",
-        "23366d2d-61d6-4c75-9f09-eca092ff75b6",
-        "e0aea8a2-f429-4092-b419-e1ecdd9ac3b2",
-        "0b39d3c4-04b5-48e9-9591-4b4a8ed7e47b",
-        "b8715692-e4fb-456b-9c31-aed5efb339f4",
-    ], 
-    "u002": 
-    [
-        "391f48d3-cd1a-4312-9364-b0739835d6fb",
-        "3e451fdb-8228-46b4-8257-92ce0a9c8b2c",
-        "60b6ee71-e1c7-4a92-ae0c-bd74ebaec0c2",
-        "a01279bf-271d-47f8-acc4-fd38cb013a75",
-    ], 
-    "u003": 
-    [
-        "3f7c2549-b7a6-4318-b107-c1900cba938e",
-        "c63b43fc-7b08-43b4-a83a-2433a8d39e9c",
-        "9fe7cf44-aa55-47d8-a069-222af4250f8d",
-    ],
-    "u004":
-    [
-        "2a1c2522-72a8-44e9-a2dd-2364e5992edb",
-        "549122c6-4429-4cbb-ba80-f6b5424dbd5b",
-    ]}
 trigger_types   = ["threshold", "manual", "digital"]
 exception_types = ["sag", "swell", "interruption", "overvoltage", "undervoltage"]
 sample_rates    = [64, 128, 256]
@@ -136,8 +103,8 @@ pq_count   = 0
 for day in range(1540):
     current_date = start_date + timedelta(days=day)
     
-    for uid in uids:
-        for device_id in device_ids[uid]:
+    for uid, devices in device_ids.items():
+        for device_id in devices:                        
             # generate 1-3 waveform events per device per day
             num_events = random.randint(1, 3)
             for _ in range(num_events):

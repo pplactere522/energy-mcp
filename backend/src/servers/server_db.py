@@ -572,7 +572,7 @@ def process_get_available_fields(arguments: dict) -> types.TextContent:
     # DISTINCT means we only get each field name once
     # even though there are millions of rows
     cursor.execute(
-        "SELECT DISTINCT field FROM histlog WHERE uid = ? ORDER BY field",
+        "SELECT DISTINCT field FROM device_fields WHERE uid = ? ORDER BY field",
         [arguments["uid"]]
     )        
     fields = [row[0] for row in cursor.fetchall()]
