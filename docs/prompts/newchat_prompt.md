@@ -259,7 +259,7 @@ All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType`
 
 ## Seed Data (`seed_db.py`)
 
-- `uids`: `["u001", "u002", "u003", "u004"]`
+- `uids`: `["uid"]`
 - `device_ids`: dict of uid → list of UUID device_ids (20 devices total)
 - `fields`: dict of field_name → (min, max) value range
 - `devices` table seeded via loop — counter increments globally across all uids

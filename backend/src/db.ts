@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
+import type { User, MeterInfo } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -97,11 +98,6 @@ export function getWaveformSamples(id: number) {
     `).all(id, 1);
 }
 
-interface MeterInfo {
-    name: string;
-    serial: string;
-    location: string;
-}
 export function getMeterInfo(uid: string, deviceId: string): MeterInfo | undefined {
     return db.prepare(`
         SELECT name, serial, location 
@@ -137,4 +133,43 @@ export function getCompareReadings(
     timestamp: string;
     value: number;
   }[];
+}
+
+export function initUsersTable() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT NOT NULL,
+        username TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'customer',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+    `);
+}
+
+export function getUserByUsername(username: string) : User | undefined {
+    return db.prepare('SELECT * FROM users WHERE username = ?').get(username) as User;
+}
+
+export function getUserById(uid: string) : User | undefined {
+    return db.prepare('SELECT * FROM users WHERE uid = ?').get(uid) as User;
+}
+
+export function getUserByEmail(email: string) : User | undefined {
+    return db.prepare('SELECT * FROM users WHERE email = ?').get(email) as User;
+}
+
+export function createUser(
+    uid: string,
+    username: string,
+    email: string,
+    passwordHash: string,
+    role: 'admin' | 'customer' = 'customer'
+): void {
+    db.prepare(`
+        INSERT INTO users (uid, username, email, password_hash, role)
+        VALUES (?, ?, ?, ?, ?)
+    `).run(uid, username, email, passwordHash, role);
 }

@@ -137,7 +137,7 @@ def get_query_readings_tool() -> types.Tool:
                     "type": "string",
                     # telling the model the format helps it
                     # fill in the right value
-                    "description": "The customer/device UID e.g. u001"                        
+                    "description": "The customer/device UID"                        
                 },
                 "device_id": {
                     "type": "string",
@@ -265,7 +265,7 @@ def get_trigger_events_tool() -> types.Tool:
             "properties": {
                 "uid": {
                     "type": "string",
-                    "description": "Customer UID e.g. u001"
+                    "description": "Customer UID"
                 },
                 "device_id": {
                     "type": "string",
@@ -354,7 +354,7 @@ def get_pqevents_tool() -> types.Tool:
             "properties": {
                 "uid": {
                     "type": "string",
-                    "description": "Customer UID e.g. u001"
+                    "description": "Customer UID"
                 },
                 "device_id": {
                     "type": "string",
@@ -417,7 +417,7 @@ def get_detect_anomonly_tool() -> types.Tool:
             "properties": {
                 "uid": {
                     "type": "string",
-                    "description": "Customer UID e.g. u001"
+                    "description": "Customer UID"
                 },
                 "device_id": {
                     "type": "string",
@@ -448,7 +448,7 @@ def get_reportgen_tool() -> types.Tool:
             "properties": {
                 "uid": {
                     "type": "string",
-                    "description": "Customer UID e.g. u001"
+                    "description": "Customer UID"
                 },
                 "device_id": {
                     "type": "string",

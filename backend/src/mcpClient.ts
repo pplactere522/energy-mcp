@@ -12,6 +12,21 @@ interface ToolCall {
     };
 }
 
+interface Message {
+    role: 'system' | 'user' | 'assistant' | 'tool';
+    content: string;
+    tool_calls?: any[];
+    tool_call_id?: string;
+}
+
+interface ToolDefinition {
+    type: 'function';
+    function: {
+        name: string;
+        description: string;
+        parameters: any;
+    };
+}
 
 dotenv.config();
 
@@ -56,22 +71,6 @@ When a customer asks for a report, export, or summary of their data:
 
 Be friendly, concise and professional.`;
 
-interface Message {
-    role: 'system' | 'user' | 'assistant' | 'tool';
-    content: string;
-    tool_calls?: any[];
-    tool_call_id?: string;
-}
-
-interface ToolDefinition {
-    type: 'function';
-    function: {
-        name: string;
-        description: string;
-        parameters: any;
-    };
-}
-
 export class EnergyMCPClient {
     private model: string;
     private openaiClient: OpenAI;
@@ -81,7 +80,7 @@ export class EnergyMCPClient {
     private dbToolNames: string[] = [];
     private ragToolNames: string[] = [];
     private pendingChart: string | null = null;
-    public currentUid: string = 'u001';
+    public currentUid: string = 'e906318c-5e17-4d1b-aaa5-ef9e5e5a366a';
     private totalTokens: number = 0;
     private totalCost: number = 0;
 

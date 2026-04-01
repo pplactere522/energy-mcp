@@ -32,6 +32,24 @@ export async function loginrequest(username: string, password: string) {
     return data;
 }
 
+export async function registerUser(
+  username: string,
+  email: string,
+  password: string,
+  confirmPassword: string,
+  role: 'admin' | 'customer'
+): Promise<void> {
+    const res = await fetch(`${API_URL}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, email, password, confirmPassword, role }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Registration failed');
+    }    
+}    
+
 export async function* streamChat(message: string, history: any[], context: any) {
     const token = getToken();
     if (!token) throw new Error('Not authenticated');

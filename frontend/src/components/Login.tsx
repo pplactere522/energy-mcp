@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { loginrequest } from '../api';
 import { useAuth } from '../AuthContext';
+import { useLocation } from 'react-router-dom';
 
 interface LoginProps {
     onLogin?: (user: { name: string; uid: string; devices: string[] }) => void;
@@ -14,6 +15,8 @@ export default function Login({ onLogin }: LoginProps) {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const { login } = useAuth();
+    const location = useLocation();
+    const registered = location.state?.registered;
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
@@ -40,6 +43,9 @@ export default function Login({ onLogin }: LoginProps) {
                     <p className="text-gray-400 mt-2">Sign in to your account</p>
                 </div>
 
+                {registered && (
+                    <p className="text-green-400 text-sm text-center">Acount created! Please sign in.</p>
+                )}
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
                         <label className="block text-sm text-gray-400 mb-1">Username</label>
@@ -77,9 +83,11 @@ export default function Login({ onLogin }: LoginProps) {
                         {loading ? 'Signing in...' : 'Sign in'}
                     </button>
                 </form>
-
-                <p className="text-gray-500 text-xs text-center mt-6">
-                    Test accounts: pete, john, jane — password: password123
+                <p className="text-gray-400 text-sm text-center mt-4">
+                    Dont have an account? {' '}
+                    <Link to='/register' className="text-indigo-400 hover:text-indigo-300">
+                        Register
+                    </Link>
                 </p>
             </div>
         </div>

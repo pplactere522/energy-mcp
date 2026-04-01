@@ -9,6 +9,7 @@ import ChatHistory from './components/ChatHistory';
 import Layout from './components/Layout';
 import Settings from './components/Settings';
 import Compare from './components/Compare';
+import Register from './components/Register';
 import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
@@ -41,6 +42,8 @@ export default function App() {
             <BrowserRouter>
                 <Routes>
                     <Route path="/login" element={<Login />} />
+                    <Route path='/register' element={<Register />} />
+
                     <Route
                         path="/facility"
                         element={

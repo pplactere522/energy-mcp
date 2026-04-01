@@ -16,6 +16,9 @@ import { getMeterInfo,
           getWaveformEvents,
            getWaveformSamples,
             getCompareReadings } from './db.js';
+import { initUsersTable, getUserByUsername, getUserById, getUserByEmail, createUser } from './db';
+import bcrypt from 'bcryptjs';
+import { randomUUID } from 'crypto';
 
 dotenv.config();
 
@@ -26,15 +29,7 @@ const app = Fastify({
 
 const client = new EnergyMCPClient();
 
-// ─────────────────────────────────────────────
-// Fake users — simulates MySQL customer table
-// ─────────────────────────────────────────────
-const FAKE_USERS: Record<string, { password: string; uid: string; name: string; devices: string[] }> = {
-    pete: { password: '123', uid: 'u001', name: 'Pete',  devices: [] },
-    tania: { password: '123', uid: 'u002', name: 'Tania',  devices: [] },
-    sophia: { password: '123', uid: 'u003', name: 'Sophia',  devices: [] },
-    gabriella: { password: '123', uid: 'u004', name: 'Gabriella',  devices: [] }
-};
+initUsersTable();
 
 // ─────────────────────────────────────────────
 // Plugins
@@ -110,41 +105,78 @@ app.addHook('onReady', async () => {
 // ─────────────────────────────────────────────
 // Routes
 // ─────────────────────────────────────────────
-
 // POST /auth/login
 app.post('/auth/login', async (request, reply) => {
     const { username, password } = request.body as { username: string; password: string };
-    const user = FAKE_USERS[username?.toLowerCase()];
 
-    if (!user || user.password !== password) {
-        return reply.status(401).send({ error: 'Invalid username or password' });
-    }
+    const user = getUserByUsername(username);
+    console.log('user found:', user);
+    console.log('password_hash:', user?.password_hash);    
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });
+
+    const valid = await bcrypt.compare(password, user.password_hash);
+    console.log('valid:', valid);
+    if (!valid) return reply.status(401).send({ error: 'Invalid credentials' });
 
     const token = app.jwt.sign(
-        { username, uid: user.uid },
+        { uid: user.uid, username: user.username, role: user.role },
         { expiresIn: '24h' }
     );
 
-    return { token, username: user.name, uid: user.uid, devices: user.devices };
+    return reply.send({ token, username: user.username, uid: user.uid, role: user.role });
 });
 
 // GET /auth/me
 app.get('/auth/me', { preHandler: authenticate }, async (request, reply) => {
     const user = request.user as { username: string; uid: string };
-    const userData = FAKE_USERS[user.username];
+    const userData = getUserById(user.uid);
+    if (!userData) return reply.status(401).send({ error: 'Invalid credentials' }); 
     return {
         username: user.username,
         uid: user.uid,
-        name: userData?.name,
-        devices: userData?.devices || []
+        name: userData?.username,
     };
+});
+
+// POSE /auth/register
+app.post('/auth/register', async (request, reply) => {
+    const { username, email, password, confirmPassword, role } = request.body as {
+        username: string;
+        email: string;
+        password: string;
+        confirmPassword: string;
+        role: 'admin' | 'customer';
+    };
+
+    if (!username || !email || !password || !confirmPassword) {
+        return reply.status(400).send({ error: 'All fields are required' });
+    }
+
+    if (password !== confirmPassword) {
+        return reply.status(400).send({ error: 'Passwords do not match' });
+    }
+
+    if (getUserByUsername(username)) {
+        return reply.status(409).send({ error: 'Username already taken' });
+    }
+
+    if (getUserByEmail(email)) {
+        return reply.status(409).send({ error: 'Email already registered' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const uid = randomUUID();
+    createUser(uid, username, email, passwordHash, role ?? 'customer');
+
+    return reply.status(201).send({ message: 'User created successfully' });
 });
 
 // GET /devices
 app.get('/devices', { preHandler: authenticate }, async (request, reply) => {
     const user = request.user as { username: string; uid: string };
-    const userData = FAKE_USERS[user.username];
-    return { devices: userData?.devices || [] };
+    const devices = getFacilityDevices(user.uid);
+
+    return { devices: devices || [] };
 });
 
 // POST /chat  (streaming SSE)
@@ -228,7 +260,10 @@ app.get('/reports/:filename', async (request, reply) => {
 // GET /facility — all devices with summary data
 app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
-    const userData = FAKE_USERS[user.username];
+    
+    const userData = getUserById(user.uid);
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });
+
 
     const devices = getFacilityDevices(user.uid) as any[];
 
@@ -252,7 +287,7 @@ app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
 
     return {
         uid:      user.uid,
-        name:     userData?.name,
+        name:     userData?.username,
         devices:  deviceSummaries
     };
 });

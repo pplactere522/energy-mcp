@@ -1,10 +1,38 @@
 import sqlite3
 import random
 from datetime import datetime, timedelta
-from seed_utils import device_ids, fields
+from seed_utils import device_ids, fields, users
+import bcrypt
 
 conn = sqlite3.connect("readings.db")
 cursor = conn.cursor()
+
+cursor.execute('''
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT NOT NULL,
+        username TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'customer',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+''')
+
+cursor.execute('SELECT COUNT(*) FROM users')
+if cursor.fetchone()[0] > 0:
+    print('Users already seeded, skipping')
+    conn.close()
+    
+
+for u in users:
+    password_hash = bcrypt.hashpw(u['password'].encode(), bcrypt.gensalt()).decode()
+    cursor.execute(
+        'INSERT INTO users (uid, username, email, password_hash, role) VALUES (?, ?, ?, ?, ?)',
+        (u['uid'], u['username'], u['email'], password_hash, u['role'])
+    )
+    print(f"Seeded user: {u['username']}")
+
 
 cursor.execute("DROP TABLE IF EXISTS histlog")
 cursor.execute("""
