@@ -328,7 +328,7 @@ export class EnergyMCPClient {
                 ).join(', ')}.`;
                 systemPrompt += ` If the user asks about a specific device by name, use the matching device_id automatically.`;
             }
-
+            
             if (context.page === 'device') {
                 systemPrompt += ` They are viewing device "${context.device_name || context.device_id}" (device_id: ${context.device_id}, status: ${context.status}).`;
                 systemPrompt += ` Always use device_id "${context.device_id}" automatically for all queries on this page.`;

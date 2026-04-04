@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFacilityData, getDeviceReadings, clearToken, fetchFacilitySummary } from '../api';
+import { getFacilityData, getDeviceReadings, clearToken, fetchFacilitySummary, fetchFacilityInsights  } from '../api';
 import ChatWindow from './ChatWindow.tsx';
 import type { Device, ReadingsResponse } from '../utilities/DeviceData.ts';
 import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
@@ -106,6 +106,20 @@ export default function Facility() {
     const [sparkError, setSparkError] = useState<Record<string, string>>({});
     const [summary, setSummary] = useState<string | null>(null);
     const [summaryLoading, setSummaryLoading] = useState(false);
+    const [insight, setInsight] = useState<string | null>(null);
+    const [insightLoading, setInsightLoading] = useState(false);
+
+    async function loadInsights() {
+        setInsightLoading(true);
+        try {
+            const result = await fetchFacilityInsights();
+            setInsight(result.insight);
+        } catch {
+            setInsight('Unable to generate insights at this time.');
+        } finally {
+            setInsightLoading(false);
+        }
+    }
 
     async function loadSummary() {
         setSummaryLoading(true);
@@ -242,6 +256,7 @@ export default function Facility() {
                 </div> */}
                 
             </div>
+            
             {/* Content */}
             <div className="bg-gray-800 rounded-xl p-5 mb-6">
                 {/* Facility Summary */}
@@ -275,7 +290,41 @@ export default function Facility() {
                 {!summaryLoading && !summary && (
                     <p className="text-gray-500 text-sm">Click "Generate Summary" to get an AI overview of your facility.</p>
                 )}
-            </div>            
+            </div>       
+
+            <div className="bg-gray-800 rounded-xl p-5 mb-6">
+            <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                <span className="text-lg">🔮</span>
+                <h2 className="text-sm font-semibold text-white">Predictive Insights</h2>
+                <span className="text-xs text-gray-500 bg-gray-700 px-2 py-0.5 rounded-full">AI</span>
+                </div>
+                <button
+                onClick={loadInsights}
+                disabled={insightLoading}
+                className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition-colors"
+                >
+                {insightLoading ? 'Analysing...' : insight ? '↻ Refresh' : 'Generate Insights'}
+                </button>
+            </div>
+
+            {insightLoading && (
+                <div className="space-y-2 animate-pulse">
+                <div className="h-3 bg-gray-700 rounded w-full" />
+                <div className="h-3 bg-gray-700 rounded w-4/5" />
+                <div className="h-3 bg-gray-700 rounded w-3/5" />
+                </div>
+            )}
+
+            {!insightLoading && insight && (
+                <p className="text-gray-300 text-sm leading-relaxed">{insight}</p>
+            )}
+
+            {!insightLoading && !insight && (
+                <p className="text-gray-500 text-sm">Click "Generate Insights" to get a predictive analysis of your facility.</p>
+            )}
+            </div>
+                            
             <div className="flex-1 overflow-y-auto px-6 py-8">
                 {error && (
                     <div className="bg-red-900 border border-red-700 rounded-lg p-4 text-red-100 mb-4">

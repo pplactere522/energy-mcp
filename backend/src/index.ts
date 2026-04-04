@@ -16,7 +16,8 @@ import { getMeterInfo,
           getWaveformEvents,
            getWaveformSamples,
             getCompareReadings, 
-            getFacilitySummaryData} from './db.js';
+            getFacilitySummaryData,
+            getAnomalyTrends} from './db.js';
 import { initUsersTable, getUserByUsername, getUserById, getUserByEmail, createUser } from './db';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
@@ -273,11 +274,10 @@ app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
         const anomalies = getAnomalyCount(user.uid, device.device_id);
         const pqCount   = getPQEventCount(user.uid, device.device_id);
         const status    = getDeviceStatus(device.last_seen);
-        const meter     = getMeterInfo(user.uid, device.device_id) as any;
         
         return {
             device_id:   device.device_id,
-            device_name: meter?.name || device.device_id,//fallback to id if no name
+            device_name: device?.device_name || device.device_id,//fallback to id if no name
             status,
             last_seen:   device.last_seen,
             anomalies,
@@ -296,7 +296,6 @@ app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
 app.get('/facility/summary', { preHandler: authenticate }, async (request, reply) => {
   const user = request.user as { uid: string; username: string };
 
-    const userData = getUserById(user.uid);
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
   
     const data = getFacilitySummaryData(user.uid);
@@ -314,10 +313,6 @@ app.get('/facility/summary', { preHandler: authenticate }, async (request, reply
 
     Write the summary directly to the customer, starting with "Your facility...".`;
 
-    const USE_OPENAI = process.env.USE_OPENAI?.toLowerCase() === 'true';
-    const MODEL_NAME = USE_OPENAI ? 'gpt-4o-mini' : 'qwen2:7b';
-
-    
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -335,6 +330,70 @@ app.get('/facility/summary', { preHandler: authenticate }, async (request, reply
     const summary = json.choices?.[0]?.message?.content ?? 'Unable to generate summary.';
 
     return reply.send({ summary, data });
+});
+
+app.get('/facility/insights', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+
+    // Get anomaly trends
+    const trends = getAnomalyTrends(user.uid);
+    const devices = getFacilityDevices(user.uid) as { device_id: string, device_name: string }[];
+
+    // Build name map
+    const nameMap: Record<string, string> = {};
+    for (const d of devices) {
+        nameMap[d.device_id] = d.device_name ?? d.device_id;
+    }
+
+    // Group trends by device with friendly names
+    const grouped: Record<string, { month: string; voltage: number; pf: number }[]> = {};
+    for (const row of trends) {
+        const name = nameMap[row.device_id] ?? row.device_id;
+        if (!grouped[name]) grouped[name] = [];
+        grouped[name].push({
+            month: row.month,
+            voltage: row.voltage_anomalies,
+            pf: row.pf_anomalies,
+        });
+    }
+
+    // Format for prompt
+    const trendSummary = Object.entries(grouped)
+        .map(([name, months]) => {
+        const rows = months.map(m => `  ${m.month}: voltage=${m.voltage}, pf=${m.pf}`).join('\n');
+        return `${name}:\n${rows}`;
+        })
+        .join('\n\n');
+
+    const prompt = `You are an energy systems analyst. Based on the following 90-day anomaly trend data for a customer facility, provide:
+    1. A facility-level prediction for the next 30 days — are things improving or worsening overall?
+    2. Flag any specific devices showing a worsening trend that need attention.
+    3. A brief energy usage outlook based on the pattern of anomalies.
+
+    Keep the response concise — 3 to 5 sentences total. Write directly to the customer starting with "Based on your facility data...".
+
+    Anomaly trend data (voltage and power factor anomalies per device per month):
+    ${trendSummary}`;
+
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        max_tokens: 200,
+        messages: [{ role: 'user', content: prompt }],
+        }),
+    });
+
+    const json = await response.json() as any;
+    const insight = json.choices?.[0]?.message?.content ?? 'Unable to generate insights.';
+
+    return reply.send({ insight });
 });
 
 // GET /waveform/:id/samples - waveform samples for specific waveform index

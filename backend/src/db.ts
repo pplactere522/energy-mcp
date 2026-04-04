@@ -9,11 +9,12 @@ db.pragma('journal_mode = WAL');
 
 export function getFacilityDevices(uid: string) {
     return db.prepare(`
-        SELECT device_id, MAX(timestamp) as last_seen
-        FROM device_latest
-        WHERE uid = ?
-        GROUP BY device_id
-        ORDER BY device_id
+        SELECT dl.device_id, d.name as device_name, MAX(dl.timestamp) as last_seen
+        FROM device_latest dl
+        LEFT JOIN devices d ON dl.uid = d.uid AND dl.device_id = d.device_id
+        WHERE dl.uid = ?
+        GROUP BY dl.device_id
+        ORDER BY dl.device_id
     `).all(uid);    
 }
 
@@ -219,4 +220,28 @@ export function getFacilitySummaryData(uid: string): {
         totalPqEvents: pqCount.count,
         deviceCount: deviceCount.count,
     };
+}
+
+export function getAnomalyTrends(uid: string): {
+  device_id: string;
+  month: string;
+  voltage_anomalies: number;
+  pf_anomalies: number;
+}[] {
+
+    const ninetyDaysAgo = new Date();
+    ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+    const fromMonth = ninetyDaysAgo.toISOString().slice(0, 7); // YYYY-MM
+    
+    return db.prepare(`
+        SELECT device_id, month, voltage_anomalies, pf_anomalies
+        FROM device_anomaly_summary
+        WHERE uid = ? AND month >= ?
+        ORDER BY device_id, month ASC
+    `).all(uid, fromMonth) as {
+        device_id: string;
+        month: string;
+        voltage_anomalies: number;
+        pf_anomalies: number;
+    }[];
 }
