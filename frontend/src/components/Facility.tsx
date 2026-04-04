@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFacilityData, getDeviceReadings, clearToken, fetchFacilitySummary, fetchFacilityInsights  } from '../api';
+import { getFacilityData, getDeviceReadings, clearToken, fetchFacilitySummary, fetchFacilityInsights, fetchDeviceHealthScores } from '../api';
 import ChatWindow from './ChatWindow.tsx';
 import type { Device, ReadingsResponse } from '../utilities/DeviceData.ts';
 import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
+import type { DeviceHealthScore } from '../utilities/DeviceData.tsx'
+import HealthBadge from './HealthBadge';
 
 interface FacilityData {
     uid: string;
@@ -108,7 +110,20 @@ export default function Facility() {
     const [summaryLoading, setSummaryLoading] = useState(false);
     const [insight, setInsight] = useState<string | null>(null);
     const [insightLoading, setInsightLoading] = useState(false);
+    const [healthScores, setHealthScores] = useState<DeviceHealthScore[]>([]);
+    const [healthLoading, setHealthLoading] = useState(false);
 
+    async function loadHealthScores() {
+        setHealthLoading(true);
+        try {
+            const result = await fetchDeviceHealthScores();
+            setHealthScores(result.scores);
+        } catch {
+            setHealthScores([]);
+        } finally {
+            setHealthLoading(false);
+        }
+    }
     async function loadInsights() {
         setInsightLoading(true);
         try {
@@ -324,6 +339,46 @@ export default function Facility() {
                 <p className="text-gray-500 text-sm">Click "Generate Insights" to get a predictive analysis of your facility.</p>
             )}
             </div>
+
+            <div className="bg-gray-800 rounded-xl p-5 mb-6">
+            <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                <span className="text-lg">🏥</span>
+                <h2 className="text-sm font-semibold text-white">Device Health Scores</h2>
+                <span className="text-xs text-gray-500 bg-gray-700 px-2 py-0.5 rounded-full">AI</span>
+                </div>
+                <button
+                onClick={loadHealthScores}
+                disabled={healthLoading}
+                className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition-colors"
+                >
+                {healthLoading ? 'Analysing...' : healthScores.length > 0 ? '↻ Refresh' : 'Generate Scores'}
+                </button>
+            </div>
+
+            {healthLoading && (
+                <div className="space-y-2 animate-pulse">
+                <div className="h-3 bg-gray-700 rounded w-full" />
+                <div className="h-3 bg-gray-700 rounded w-4/5" />
+                </div>
+            )}
+
+            {!healthLoading && healthScores.length > 0 && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {healthScores.map((d) => (
+                    <div key={d.device} className="bg-gray-700/50 rounded-lg p-3 flex flex-col gap-2">
+                    <span className="text-xs text-gray-300 font-medium truncate">{d.device}</span>
+                    <HealthBadge score={d.score} reason={d.reason} />
+                    <span className="text-xs text-gray-500 leading-snug">{d.reason}</span>
+                    </div>
+                ))}
+                </div>
+            )}
+
+            {!healthLoading && healthScores.length === 0 && (
+                <p className="text-gray-500 text-sm">Click "Generate Scores" to analyse device health.</p>
+            )}
+            </div>            
                             
             <div className="flex-1 overflow-y-auto px-6 py-8">
                 {error && (

@@ -10,6 +10,7 @@ import Layout from './components/Layout';
 import Settings from './components/Settings';
 import Compare from './components/Compare';
 import Register from './components/Register';
+import Health from './components/Health';
 import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
@@ -95,7 +96,17 @@ export default function App() {
                                 <Compare />
                             </ProtectedRoute>
                         }
-                    />                                                  
+                    />       
+
+                    <Route 
+                        path="/health"
+                        element={
+                            <ProtectedRoute>
+                                <Health />
+                            </ProtectedRoute>
+                        }
+                    />      
+
                     <Route path="/" element={<Navigate to="/login" replace />} />
                 </Routes>
             </BrowserRouter>

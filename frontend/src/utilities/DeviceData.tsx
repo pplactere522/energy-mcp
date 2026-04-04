@@ -79,3 +79,9 @@ export interface Waveform {
     rms_vbn: number | null;
     rms_vcn: number | null;
 }
+
+export interface DeviceHealthScore {
+    device: string;
+    score: number;
+    reason: string;
+}

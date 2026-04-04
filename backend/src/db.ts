@@ -245,3 +245,37 @@ export function getAnomalyTrends(uid: string): {
         pf_anomalies: number;
     }[];
 }
+
+export function getDeviceHealthData(uid: string): {
+  device_id: string;
+  voltage_anomalies: number;
+  pf_anomalies: number;
+  pq_events: number;
+  last_seen: string;
+}[] {
+  const ninetyDaysAgo = new Date();
+  ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
+  const fromMonth = ninetyDaysAgo.toISOString().slice(0, 7);
+
+  return db.prepare(`
+    SELECT 
+      dl.device_id,
+      COALESCE(SUM(das.voltage_anomalies), 0) as voltage_anomalies,
+      COALESCE(SUM(das.pf_anomalies), 0) as pf_anomalies,
+      COUNT(pq.id) as pq_events,
+      MAX(dl.timestamp) as last_seen
+    FROM device_latest dl
+    LEFT JOIN device_anomaly_summary das 
+      ON dl.uid = das.uid AND dl.device_id = das.device_id AND das.month >= ?
+    LEFT JOIN pq_log pq 
+      ON dl.uid = pq.uid AND dl.device_id = pq.device_id
+    WHERE dl.uid = ?
+    GROUP BY dl.device_id
+  `).all(fromMonth, uid) as {
+    device_id: string;
+    voltage_anomalies: number;
+    pf_anomalies: number;
+    pq_events: number;
+    last_seen: string;
+  }[];
+}

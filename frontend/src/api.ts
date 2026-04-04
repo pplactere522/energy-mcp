@@ -1,3 +1,5 @@
+import type { DeviceHealthScore } from "./utilities/DeviceData";
+
 const API_URL = 'http://localhost:8000';
 
 let authToken: string | null = null;
@@ -193,5 +195,13 @@ export async function fetchFacilityInsights(): Promise<{ insight: string }> {
     headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch insights');
+    return res.json();
+}
+
+export async function fetchDeviceHealthScores(): Promise<{ scores: DeviceHealthScore[] }> {
+    const res = await fetch(`${API_URL}/facility/health`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch health scores');
     return res.json();
 }

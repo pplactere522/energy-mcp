@@ -17,7 +17,8 @@ import { getMeterInfo,
            getWaveformSamples,
             getCompareReadings, 
             getFacilitySummaryData,
-            getAnomalyTrends} from './db.js';
+            getAnomalyTrends,
+            getDeviceHealthData} from './db.js';
 import { initUsersTable, getUserByUsername, getUserById, getUserByEmail, createUser } from './db';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
@@ -394,6 +395,64 @@ app.get('/facility/insights', { preHandler: authenticate }, async (request, repl
     const insight = json.choices?.[0]?.message?.content ?? 'Unable to generate insights.';
 
     return reply.send({ insight });
+});
+
+app.get('/facility/health', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+
+    const rawData = getDeviceHealthData(user.uid);
+    const devices = getFacilityDevices(user.uid) as { device_id: string; device_name: string;}[];
+
+    const nameMap: Record<string, string> = {};
+    for (const d of devices) {
+        nameMap[d.device_id] = d.device_name ?? d.device_id;
+    }  
+    
+    const deviceSummary = rawData.map(d => ({
+        name: nameMap[d.device_id] ?? d.device_id,
+        voltage_anomalies: d.voltage_anomalies,
+        pf_anomalies: d.pf_anomalies,
+        pq_events: d.pq_events,
+        last_seen: d.last_seen,
+    }));    
+
+
+    const prompt = `You are an energy systems analyst. Score each device's health from 1-10 based on the data below.
+    A score of 10 means perfect health, 1 means critical issues.
+    Consider: high anomaly counts = lower score, recent last_seen = good, many PQ events = lower score.
+    
+    Respond ONLY with a JSON array, no explanation, no markdown. Example:
+    [{"device":"dev_01","score":8,"reason":"Low anomalies, stable readings"},{"device":"dev_02","score":4,"reason":"High voltage anomalies over 3 months"}]
+
+    Device data (last 90 days):
+    ${JSON.stringify(deviceSummary, null, 2)}`;
+
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        max_tokens: 800,
+        messages: [{ role: 'user', content: prompt }],
+        }),
+    });
+
+    const json = await response.json() as any;
+    const raw = json.choices?.[0]?.message?.content ?? '[]';
+
+    let scores = [];
+    try {
+        scores = JSON.parse(raw.replace(/```json|```/g, '').trim());
+    } catch {
+        scores = [];
+    }
+
+    return reply.send({ scores });
 });
 
 // GET /waveform/:id/samples - waveform samples for specific waveform index
