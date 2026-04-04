@@ -2,11 +2,12 @@ import sqlite3
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp import types
+from collections import defaultdict
 import base64
 import logging
 import json
 import io
-from datetime import datetime
+from datetime import datetime, timedelta
 import os
 import csv
 import matplotlib
@@ -16,13 +17,14 @@ import matplotlib.dates as mdates
 from matplotlib.patches import Patch
 import matplotlib.gridspec as gridspec
 import matplotlib.font_manager
+import numpy as np
+
 matplotlib.font_manager._load_fontmanager(try_read_cache=True)  # use cache
 plt.rcParams['font.family'] = 'DejaVu Sans'  # use built-in font, no scanning
 
 DB_PATH="db/readings.db"
 
 logging.getLogger('matplotlib.font_manager').setLevel(logging.ERROR)
-import numpy as np
 #npx @modelcontextprotocol/inspector python server_db.py
 
 # create downloads folder if it doesn't exist
@@ -64,6 +66,7 @@ async def list_tools():
         get_compare_pqevents_tool(),
         get_detect_anomonly_tool(),
         get_reportgen_tool(),
+        get_comparedevices_tool(),
     ]
 
 # ─────────────────────────────────────────────
@@ -105,7 +108,9 @@ async def call_tool(name: str, arguments: dict):
         return process_detect_anomalies(arguments)
     elif name == "generate_report":
         return process_genreport(arguments)
-    
+    elif name == "compare_devices":
+        return process_compare_devices(arguments)
+        
 def get_query_readings_tool() -> types.Tool:
     return types.Tool(
         name="query_readings",
@@ -208,6 +213,45 @@ def get_devices() -> types.Tool:
                 }
             },
             "required": ["uid"]
+        }
+    )
+
+def get_comparedevices_tool() -> types.Tool:
+    return types.Tool(
+        name="compare_devices",
+        description="""Compare electrical readings across multiple devices on a single chart.
+        Use when a customer wants to see how devices compare to each other for a given field.
+        Returns a chart image and a download link.""",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "Customer UID"
+                },
+                "device_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "List of device IDs to compare. Minimum 2, maximum 10."
+                },
+                "field": {
+                    "type": "string",
+                    "description": "Field to compare e.g. voltage.an, current.a, power_factor, watts"
+                },
+                "hours": {
+                    "type": "integer",
+                    "description": "How many hours of history to plot. Defaults to 24."
+                },
+                "date_from": {
+                    "type": "string",
+                    "description": "Start date YYYY-MM-DD for absolute date ranges."
+                },
+                "date_to": {
+                    "type": "string",
+                    "description": "End date YYYY-MM-DD for absolute date ranges."
+                }                
+            },
+            "required": ["uid", "device_ids", "field"]
         }
     )
 
@@ -551,7 +595,7 @@ def process_get_devices(arguments: dict):
     uid = arguments["uid"]
 
     cursor.execute(
-        "SELECT device_id, name, serial, location FROM meters WHERE uid = ?",
+        "SELECT device_id, name, serial, location FROM devices WHERE uid = ?",
         [uid]
     )
     devices = cursor.fetchall()
@@ -564,6 +608,126 @@ def process_get_devices(arguments: dict):
         text=str(result)
     )]
     
+def process_compare_devices(arguments: dict):
+    uid = arguments["uid"]
+    device_ids = arguments["device_ids"]
+    field = arguments["field"]
+    hours = int(arguments.get("hours", 24))
+    use_hours = True
+
+    if len(device_ids) < 2:
+        return [types.TextContent(type="text", text="Please provide at least 2 device IDs to compare.")]
+ 
+    date_filters = ""
+    date_params  = []
+    if "date_from" in arguments:
+        use_hours = False
+        date_from = arguments["date_from"]
+        if len(date_from) == 10:
+            date_from += " 00:00:00"
+        date_filters += " AND timestamp >= ?"
+        date_params.append(date_from)
+    if "date_to" in arguments:
+        use_hours = False
+        date_to = arguments["date_to"]
+        if len(date_to) == 10:
+            date_to += " 23:59:59"
+        date_filters += " AND timestamp <= ?"
+        date_params.append(date_to)
+
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    cutoff = (datetime.now() - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+    placeholders = ",".join("?" * len(device_ids))
+
+    if use_hours:
+        cursor.execute(f"""
+            SELECT device_id, timestamp, value
+            FROM histlog
+            WHERE uid = ?
+            AND device_id IN ({placeholders})
+            AND field = ?
+            AND timestamp >= ?
+            ORDER BY timestamp ASC
+        """, [uid] + device_ids + [field, cutoff])
+    else:
+        cursor.execute(f"""
+            SELECT device_id, timestamp, value
+            FROM histlog
+            WHERE uid = ?
+            AND device_id IN ({placeholders})
+            AND field = ?
+            {date_filters}
+            ORDER BY timestamp ASC
+        """, [uid] + device_ids + [field] + date_params)
+
+    rows = cursor.fetchall()
+
+    # Resolve friendly names
+    cursor.execute(f"""
+        SELECT device_id, name FROM devices
+        WHERE uid = ? AND device_id IN ({placeholders})
+    """, [uid] + device_ids)
+    name_map = {r[0]: r[1] for r in cursor.fetchall()}
+    conn.close()
+
+    if not rows:
+        return [types.TextContent(type="text", text="No data found for the selected devices and time range.")]
+
+    # Group by device
+    from collections import defaultdict
+    device_data = defaultdict(list)
+    for device_id, timestamp, value in rows:
+        ts = datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S")
+        device_data[device_id].append((ts, value))
+
+    # Plot
+    colors = ['#6366f1', '#f59e0b', '#10b981', '#ef4444', '#3b82f6', '#ec4899', '#14b8a6', '#f97316']
+    fig, ax = plt.subplots(figsize=(12, 5))
+    fig.patch.set_facecolor('#1f2937')
+    ax.set_facecolor('#111827')
+
+    for i, device_id in enumerate(device_ids):
+        if device_id not in device_data:
+            continue
+        timestamps, values = zip(*device_data[device_id])
+        label = name_map.get(device_id, device_id)
+        ax.plot(timestamps, values, color=colors[i % len(colors)], linewidth=1.5, label=label)
+
+    ax.xaxis.set_major_formatter(mdates.DateFormatter('%m/%d %H:%M'))
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator())
+    plt.xticks(rotation=45, color='#9ca3af')
+    plt.yticks(color='#9ca3af')
+    ax.set_title(f"{field} comparison — last {hours}h", color='#f9fafb', fontsize=13)
+    ax.set_xlabel("Time", color='#9ca3af')
+    ax.set_ylabel(field, color='#9ca3af')
+    ax.legend(facecolor='#1f2937', labelcolor='#d1d5db', edgecolor='#374151')
+    ax.grid(True, color='#374151', linestyle='--', alpha=0.5)
+    for spine in ax.spines.values():
+        spine.set_edgecolor('#374151')
+
+    plt.tight_layout()
+
+    filename, img_base64, chart_url, view_url = build_image_response(fig, f"compare_{field}", uid)
+
+    return [
+        types.TextContent(
+            type="text",
+            text=json.dumps({
+                "message": f"Device comparison chart for {field}",
+                "download_url": chart_url,
+                "view_url": view_url,
+                "filename": filename
+            })
+        ),
+        types.ImageContent(
+            type="image",
+            data=img_base64,
+            mimeType="image/png"
+        )
+    ]
+
 def process_get_available_fields(arguments: dict) -> types.TextContent:
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()

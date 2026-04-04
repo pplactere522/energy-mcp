@@ -173,3 +173,50 @@ export function createUser(
         VALUES (?, ?, ?, ?, ?)
     `).run(uid, username, email, passwordHash, role);
 }
+
+export function getFacilitySummaryData(uid: string): {
+    totalVoltageAnomalies: number;
+    totalPfAnomalies: number;
+    worstVoltageDevice: string;
+    worstPfDevice: string;
+    totalPqEvents: number;
+    deviceCount: number;
+} {
+    const currentMonth = new Date().toISOString().slice(0, 7); // YYYY-MM
+
+    const anomalies = db.prepare(`
+        SELECT device_id,
+            SUM(voltage_anomalies) as voltage_anomalies,
+            SUM(pf_anomalies) as pf_anomalies
+        FROM device_anomaly_summary
+        WHERE uid = ? AND month = ?
+        GROUP BY device_id
+    `).all(uid, currentMonth) as { device_id: string; voltage_anomalies: number; pf_anomalies: number }[];
+
+    const totalVoltageAnomalies = anomalies.reduce((sum, r) => sum + r.voltage_anomalies, 0);
+    const totalPfAnomalies = anomalies.reduce((sum, r) => sum + r.pf_anomalies, 0);
+
+    const worstVoltage = anomalies.sort((a, b) => b.voltage_anomalies - a.voltage_anomalies)[0];
+    const worstPf = anomalies.sort((a, b) => b.pf_anomalies - a.pf_anomalies)[0];
+
+    const pqCount = db.prepare(`
+        SELECT COUNT(*) as count FROM pq_log WHERE uid = ?
+    `).get(uid) as { count: number };
+
+    const deviceCount = db.prepare(`
+        SELECT COUNT(DISTINCT device_id) as count FROM device_latest WHERE uid = ?
+    `).get(uid) as { count: number };
+
+    // Resolve friendly names
+    const worstVoltageDevice = getMeterInfo(uid, worstVoltage?.device_id)?.name ?? worstVoltage?.device_id ?? 'unknown';
+    const worstPfDevice = getMeterInfo(uid, worstPf?.device_id)?.name ?? worstPf?.device_id ?? 'unknown';
+
+    return {
+        totalVoltageAnomalies,
+        totalPfAnomalies,
+        worstVoltageDevice,
+        worstPfDevice,
+        totalPqEvents: pqCount.count,
+        deviceCount: deviceCount.count,
+    };
+}

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFacilityData, getDeviceReadings, clearToken } from '../api';
+import { getFacilityData, getDeviceReadings, clearToken, fetchFacilitySummary } from '../api';
 import ChatWindow from './ChatWindow.tsx';
 import type { Device, ReadingsResponse } from '../utilities/DeviceData.ts';
 import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
@@ -104,6 +104,20 @@ export default function Facility() {
     const [sparkData, setSparkData] = useState<Record<string, SparkSeries>>({});
     const [sparkLoading, setSparkLoading] = useState<Record<string, boolean>>({});
     const [sparkError, setSparkError] = useState<Record<string, string>>({});
+    const [summary, setSummary] = useState<string | null>(null);
+    const [summaryLoading, setSummaryLoading] = useState(false);
+
+    async function loadSummary() {
+        setSummaryLoading(true);
+        try {
+            const result = await fetchFacilitySummary();
+            setSummary(result.summary);
+        } catch {
+            setSummary('Unable to generate summary at this time.')
+        } finally {
+            setSummaryLoading(false);
+        }
+    }
 
     useEffect(() => {
         async function loadFacility() {
@@ -228,8 +242,40 @@ export default function Facility() {
                 </div> */}
                 
             </div>
-
             {/* Content */}
+            <div className="bg-gray-800 rounded-xl p-5 mb-6">
+                {/* Facility Summary */}
+                <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2">
+                    <span className="text-lg">⚡</span>
+                    <h2 className="text-sm font-semibold text-white">AI Facility Summary</h2>
+                    <span className="text-xs text-gray-500 bg-gray-700 px-2 py-0.5 rounded-full">AI</span>
+                    </div>
+                    <button
+                    onClick={loadSummary}
+                    disabled={summaryLoading}
+                    className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition-colors flex items-center gap-1"
+                    >
+                    {summaryLoading ? 'Generating...' : summary ? '↻ Refresh' : 'Generate Summary'}
+                    </button>
+                </div>
+
+                {summaryLoading && (
+                    <div className="space-y-2 animate-pulse">
+                    <div className="h-3 bg-gray-700 rounded w-full" />
+                    <div className="h-3 bg-gray-700 rounded w-4/5" />
+                    <div className="h-3 bg-gray-700 rounded w-3/5" />
+                    </div>
+                )}
+
+                {!summaryLoading && summary && (
+                    <p className="text-gray-300 text-sm leading-relaxed">{summary}</p>
+                )}
+
+                {!summaryLoading && !summary && (
+                    <p className="text-gray-500 text-sm">Click "Generate Summary" to get an AI overview of your facility.</p>
+                )}
+            </div>            
             <div className="flex-1 overflow-y-auto px-6 py-8">
                 {error && (
                     <div className="bg-red-900 border border-red-700 rounded-lg p-4 text-red-100 mb-4">

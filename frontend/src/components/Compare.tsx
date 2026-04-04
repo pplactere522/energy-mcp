@@ -1,11 +1,11 @@
-import { useState, useEffect, use } from 'react';
+import { useState, useEffect } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
 import { fetchCompareReadings, getFacilityData } from '../api';
 import type { CompareData } from '../api';
-import { useAuth } from '../AuthContext';
+import ChatWindow from './ChatWindow';
 
 const FIELDS = [
   { label: 'Voltage AN', value: 'readings.voltage.a' },
@@ -57,12 +57,10 @@ function mergeSeriesData(
 }
 
 export default function Compare() {
-    const { user } = useAuth();
-
     // All devices for the uid — we'll derive from facility endpoint
     const [allDevices, setAllDevices] = useState<{ device_id: string; device_name: string }[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
-    const [field, setField] = useState('voltage_an');
+    const [field, setField] = useState('readings.voltage.a');
     const [hours, setHours] = useState(24);
     const [compareData, setCompareData] = useState<CompareData | null>(null);
     const [loading, setLoading] = useState(false);
@@ -87,10 +85,7 @@ export default function Compare() {
         setError(null);
         setLoading(true);
         try {
-            console.log("12345");
             const result = await fetchCompareReadings(selectedIds, field, hours);
-            console.log('CompareData: ', result);
-
             setCompareData(result);
         } catch {
             setError('Failed to fetch comparison data')
@@ -226,6 +221,11 @@ export default function Compare() {
         {compareData && chartData.length === 0 && (
             <p className="text-gray-400 text-sm">No data found for the selected devices and time range.</p>
         )}
+
+        {/* Chat Window */}
+        <ChatWindow context={compareData ? {
+            page: 'compare',
+        } : undefined}/>
         </div>
     );    
 }

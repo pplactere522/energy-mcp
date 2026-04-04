@@ -178,3 +178,12 @@ export interface CompareData {
     if(!response.ok) throw new Error('Field to fetch comparison data');
     return response.json();
  }
+
+ export async function fetchFacilitySummary(): Promise<{ summary: string; data: any }> {
+    const res = await fetch(`${API_URL}/facility/summary`, {
+        headers: { Authorization: `Bearer ${getToken()}`},
+    });
+
+    if(!res.ok) throw new Error('Failed to fetch summary');
+    return res.json();
+ }

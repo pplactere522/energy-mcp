@@ -15,7 +15,8 @@ import { getMeterInfo,
          getRecentReadings,
           getWaveformEvents,
            getWaveformSamples,
-            getCompareReadings } from './db.js';
+            getCompareReadings, 
+            getFacilitySummaryData} from './db.js';
 import { initUsersTable, getUserByUsername, getUserById, getUserByEmail, createUser } from './db';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
@@ -290,6 +291,50 @@ app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
         name:     userData?.username,
         devices:  deviceSummaries
     };
+});
+
+app.get('/facility/summary', { preHandler: authenticate }, async (request, reply) => {
+  const user = request.user as { uid: string; username: string };
+
+    const userData = getUserById(user.uid);
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+  
+    const data = getFacilitySummaryData(user.uid);
+    const month = new Date().toLocaleTimeString('default', { month: 'long', year: 'numeric'});
+
+    const prompt = `You are an energy analyst assistant. Given the following facility data for ${month}, write a concise 2-3 sentence summary for the customer. Be specific with numbers. Highlight the most important issue.
+    
+    Facility data:
+    - Total devices: ${data.deviceCount}
+    - Voltage anomalies this month: ${data.totalVoltageAnomalies}
+    - Power factor anomalies this month: ${data.totalPfAnomalies}
+    - Device with most voltage anomalies: ${data.worstVoltageDevice}
+    - Device with most PF anomalies: ${data.worstPfDevice}
+    - Total PQ events on record: ${data.totalPqEvents}
+
+    Write the summary directly to the customer, starting with "Your facility...".`;
+
+    const USE_OPENAI = process.env.USE_OPENAI?.toLowerCase() === 'true';
+    const MODEL_NAME = USE_OPENAI ? 'gpt-4o-mini' : 'qwen2:7b';
+
+    
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        max_tokens: 150,
+        messages: [{ role: 'user', content: prompt }],
+        }),
+    });
+
+    const json = await response.json() as any;
+    const summary = json.choices?.[0]?.message?.content ?? 'Unable to generate summary.';
+
+    return reply.send({ summary, data });
 });
 
 // GET /waveform/:id/samples - waveform samples for specific waveform index

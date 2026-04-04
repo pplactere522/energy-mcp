@@ -27,7 +27,11 @@ interface SettingsContext {
     status: string;
 }
 
-export type ChatContext = FacilityContext | DeviceContext | SettingsContext;
+interface CompareContext {
+    page: 'compare';
+}
+
+export type ChatContext = FacilityContext | DeviceContext | CompareContext | SettingsContext;
 
 export function useChat(context?: ChatContext) {
     const [messages, setMessages] = useState<Message[]>([]);
