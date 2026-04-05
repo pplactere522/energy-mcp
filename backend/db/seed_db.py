@@ -1,7 +1,8 @@
 import sqlite3
 import random
+import time
 from datetime import datetime, timedelta
-from seed_utils import device_ids, fields, users
+from seed_utils import device_ids, fields, users, format_eta
 import bcrypt
 
 conn = sqlite3.connect("readings.db")
@@ -118,6 +119,13 @@ end   = datetime(2026, 3, 31, 23, 45, 0)
 print("Seeding database...")
 current_time = start
 row_count = 0
+step_count = 0
+
+interval_minutes = 15
+total_steps = int(((end - start).total_seconds() / (interval_minutes * 60))) + 1
+total_devices = sum(len(devices) for devices in device_ids.values())
+total_rows = total_steps * total_devices * len(measurement_types) * len(fields)
+seed_start = time.time()
 
 while current_time <= end:
     ts  = current_time.strftime("%Y-%m-%d %H:%M:%S")
@@ -135,6 +143,21 @@ while current_time <= end:
                     row_count += 1
 
     current_time += timedelta(minutes=15)
+    step_count += 1
+
+    elapsed = time.time() - seed_start
+    rate = row_count / elapsed if elapsed > 0 else 0
+    remaining_rows = total_rows - row_count
+    eta = remaining_rows / rate if rate > 0 else 0
+    percent = (step_count / total_steps) * 100
+    print(
+        f"\rSeeding histlog: {step_count}/{total_steps} ({percent:5.1f}%) "
+        f"rows={row_count}/{total_rows} eta={format_eta(eta)}",
+        end="",
+        flush=True,
+    )
+
+print()
 
 cursor.execute("""
         INSERT OR REPLACE INTO device_latest (uid, device_id, field, value, timestamp)

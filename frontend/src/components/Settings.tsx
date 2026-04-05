@@ -3,13 +3,14 @@ import { useAuth } from '../AuthContext';
 import { useNavigate } from 'react-router-dom';
 import ChatWindow from './ChatWindow.tsx';
 import { saveSettings, loadSettings } from '../api';
+import { useTheme, type Theme } from '../ThemeContext';
 
-type Theme = 'dark' | 'darker' | 'slate';
 type AIModel = 'openai' | 'ollama'
 
 export default function Settings() {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
+    const { theme, setTheme } = useTheme();
 
     //Profile
     const [name, setName] = useState(user?.username || '');
@@ -23,9 +24,6 @@ export default function Settings() {
     // AI Model
     const [aiModel, setAiModel] = useState<AIModel>('openai');
 
-    // Theme
-    const [theme, setTheme] = useState<Theme>('dark');
-    
     // Save feedback
     const [saved, setSaved] = useState(false);
     
@@ -48,7 +46,9 @@ export default function Settings() {
             email, 
             notifyAnomalies,
             notifyPQEvents,
+            notifyReports,
             aiModel,
+            theme,
         });
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
@@ -61,7 +61,7 @@ export default function Settings() {
 
 
     return (
-        <div className="max-w-2xl mx-auto px-6 py-8 space-y-6">
+        <div className="max-w-2xl mx-auto px-6 py-8 space-y-6 stagger">
             <h1 className="text-2xl font-semibold text-white">Settings</h1>
 
             {/* User Profile */}
@@ -141,12 +141,17 @@ export default function Settings() {
             {/* Theme */}
             <section className="bg-gray-800 border border-gray-700 rounded-xl p-6 space-y-4">
                 <h2 className="text-white font-medium text-lg">Appearance</h2>
-                <div className="flex gap-3">
+                <p className="text-gray-500 text-xs">Themes update instantly across the app.</p>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                     {([
-                        { value: 'dark', label: 'Dark', color: 'bg-gray-800' },
-                        { value: 'darker', label: 'Darker', color: 'bg-gray-950' },
-                        { value: 'slate', label: 'Slate', color: 'bg-slate-800' },
-                    ] as { value: Theme; label: string; color: string }[]).map(opt => (
+                        { value: 'dark', label: 'Dark', swatch: '#0f172a' },
+                        { value: 'darker', label: 'Darker', swatch: '#05070d' },
+                        { value: 'slate', label: 'Slate', swatch: '#1f2937' },
+                        { value: 'light', label: 'Light', swatch: '#f5f7fb' },
+                        { value: 'oceanic', label: 'Oceanic', swatch: '#0b2a3a' },
+                        { value: 'pastel', label: 'Pastel', swatch: '#f6f1f7' },
+                        { value: 'contrast', label: 'High Contrast', swatch: '#000000' },
+                    ] as { value: Theme; label: string; swatch: string }[]).map(opt => (
                         <button
                             key={opt.value}
                             onClick={() => setTheme(opt.value)}
@@ -156,7 +161,10 @@ export default function Settings() {
                                     : 'border-gray-600 text-gray-400 hover:border-gray-500'
                             }`}
                         >
-                            <span className={`w-4 h-4 rounded-full ${opt.color} border border-gray-600`} />
+                            <span
+                                className="w-4 h-4 rounded-full border border-gray-600"
+                                style={{ backgroundColor: opt.swatch }}
+                            />
                             {opt.label}
                         </button>
                     ))}

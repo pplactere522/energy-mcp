@@ -103,7 +103,7 @@ export default function Compare() {
         : [];
 
     return (
-        <div className="p-6 space-y-6">
+        <div className="p-6 space-y-6 stagger">
         <h1 className="text-2xl font-bold text-white">Device Comparison</h1>
 
         {/* Controls */}
@@ -188,21 +188,25 @@ export default function Compare() {
             </h2>
             <ResponsiveContainer width="100%" height={400}>
                 <LineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
                 <XAxis
                     dataKey="timestamp"
-                    tick={{ fill: '#9ca3af', fontSize: 11 }}
+                    tick={{ fill: 'var(--chart-axis)', fontSize: 11 }}
                     tickFormatter={(val) =>
                     new Date(val).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                     }
                 />
-                <YAxis tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                <YAxis tick={{ fill: 'var(--chart-axis)', fontSize: 11 }} />
                 <Tooltip
-                    contentStyle={{ backgroundColor: '#1f2937', border: 'none', borderRadius: '8px' }}
-                    labelStyle={{ color: '#e5e7eb' }}
+                    contentStyle={{
+                        backgroundColor: 'var(--chart-tooltip-bg)',
+                        border: '1px solid var(--chart-tooltip-border)',
+                        borderRadius: '10px'
+                    }}
+                    labelStyle={{ color: 'var(--chart-tooltip-text)' }}
                     labelFormatter={(val) => new Date(val).toLocaleString()}
                 />
-                <Legend wrapperStyle={{ color: '#d1d5db' }} />
+                <Legend wrapperStyle={{ color: 'var(--chart-axis)' }} />
                 {deviceNames.map((name, i) => (
                     <Line
                     key={name}

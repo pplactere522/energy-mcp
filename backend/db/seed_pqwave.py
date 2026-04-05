@@ -1,9 +1,10 @@
 import sqlite3
 import json
 import random
+import time
 import numpy as np
 from datetime import datetime, timedelta
-from seed_utils import device_ids
+from seed_utils import device_ids, format_eta
 
 conn = sqlite3.connect("readings.db")
 cursor = conn.cursor()
@@ -100,7 +101,13 @@ print("Seeding wave_log and pq_log...")
 wave_count = 0
 pq_count   = 0
 
-for day in range(1540):
+unit_count = 0
+total_days = 1540
+total_devices = sum(len(devices) for devices in device_ids.values())
+total_units = total_days * total_devices
+seed_start = time.time()
+
+for day in range(total_days):
     current_date = start_date + timedelta(days=day)
     
     for uid, devices in device_ids.items():
@@ -188,6 +195,19 @@ for day in range(1540):
                     ex_type, ex_percent, threshold
                 ))
                 pq_count += 1
+
+            unit_count += 1
+            elapsed = time.time() - seed_start
+            rate = unit_count / elapsed if elapsed > 0 else 0
+            remaining_units = total_units - unit_count
+            eta = remaining_units / rate if rate > 0 else 0
+            percent = (unit_count / total_units) * 100
+            print(
+                f"\rSeeding wave/pq: {unit_count}/{total_units} ({percent:5.1f}%) "
+                f"waves={wave_count} pq={pq_count} eta={format_eta(eta)}",
+                end="",
+                flush=True
+            )
 
 conn.commit()
 conn.close()

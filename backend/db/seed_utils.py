@@ -72,3 +72,15 @@ fields = {
     "thd.current.b": (0, 100),
     "thd.current.c": (0, 100),
 }
+
+def format_eta(seconds):
+    if seconds < 0:
+        seconds = 0
+    total = int(seconds)
+    minutes, secs = divmod(total, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours > 0:
+        return f"{hours}h{minutes:02d}m"
+    if minutes > 0:
+        return f"{minutes}m{secs:02d}s"
+    return f"{secs}s"

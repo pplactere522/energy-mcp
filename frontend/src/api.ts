@@ -1,4 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
+import type { SettingsData, CompareData } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -147,23 +148,17 @@ export async function getWaveformSamples(id: string) {
 }
 
 // [TODO] Move to actual api calls eventually
-export function saveSettings(settings: object) {
-    localStorage.setItem('settings', JSON.stringify(settings));
+export function saveSettings(settings: Partial<SettingsData>) {
+    const existing = loadSettings() ?? {};
+    localStorage.setItem('settings', JSON.stringify({ ...existing, ...settings }));
 }
 
-export function loadSettings() {
+export function loadSettings(): SettingsData | null {
     const raw = localStorage.getItem('settings');
-    return raw ? JSON.parse(raw) : null;
+    return raw ? (JSON.parse(raw) as SettingsData) : null;
 }
 
-export interface CompareData {
-    field: string;
-    hours: number;
-    nameMap: Record<string, string>;
-    data: Record<string, { timestamp: string; value: number }[]>;
- }
-
- export async function fetchCompareReadings(
+export async function fetchCompareReadings(
     deviceIds: string[],
     field: string,
     hours: number
