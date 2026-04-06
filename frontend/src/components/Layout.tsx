@@ -35,7 +35,7 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
                     <SidebarNavLink to="/facility" label="🏭 Facility" />
                     <SidebarNavLink to="/compare" label="⚖️ Compare" />
                     <SidebarNavLink to="/health" label="❤️ Health" />
-
+                    <SidebarNavLink to="/energycost" label="💰 Energy Cost" />
                     <SidebarNavLink to="/chat" label="💬 Chat" />
                 </div>
 

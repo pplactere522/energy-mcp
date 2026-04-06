@@ -18,7 +18,8 @@ import { getMeterInfo,
             getCompareReadings, 
             getFacilitySummaryData,
             getAnomalyTrends,
-            getDeviceHealthData} from './db.js';
+            getDeviceHealthData,
+            getDeviceWattReadings} from './db.js';
 import { initUsersTable, getUserByUsername, getUserById, getUserByEmail, createUser } from './db';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
@@ -541,6 +542,94 @@ app.get('/compare', { preHandler: authenticate }, async (request, reply) => {
 
     return reply.send({ field, hours: hoursNum, nameMap, data: grouped });
 });
+
+app.get('/energy/cost', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+
+    const { reduction, hours, rate } = request.query as {
+        reduction?: string;
+        hours?: string;
+        rate?: string;
+    };
+    
+    const reductionPct = parseFloat(reduction ?? '10') / 100;
+    const hoursNum = parseInt(hours ?? '720', 10); // default 30 days
+    const ratePerKwh = parseFloat(rate ?? '0.12');
+
+    const readings = getDeviceWattReadings(user.uid);
+    const devices = getFacilityDevices(user.uid) as { device_id: string; device_name: string }[];
+
+    const nameMap: Record<string, string> = {};
+    for (const d of devices) {
+        nameMap[d.device_id] = d.device_name ?? d.device_id;
+    }    
+
+    // Calculate current and projected costs per device
+    const deviceCosts = readings.map((r) => {
+        const kwh = (r.avg_watts / 1000) * hoursNum;
+        const currentCost = kwh * ratePerKwh;
+        const projectedKwh = kwh * (1 - reductionPct);
+        const projectedCost = projectedKwh * ratePerKwh;
+        const saving = currentCost - projectedCost;
+
+        return {
+        device: nameMap[r.device_id] ?? r.device_id,
+        avg_watts: Math.round(r.avg_watts),
+        current_kwh: Math.round(kwh),
+        current_cost: Math.round(currentCost * 100) / 100,
+        projected_kwh: Math.round(projectedKwh),
+        projected_cost: Math.round(projectedCost * 100) / 100,
+        saving: Math.round(saving * 100) / 100,
+        };
+    });
+
+    const totalCurrentCost = deviceCosts.reduce((sum, d) => sum + d.current_cost, 0);
+    const totalProjectedCost = deviceCosts.reduce((sum, d) => sum + d.projected_cost, 0);
+    const totalSaving = totalCurrentCost - totalProjectedCost;
+    
+    const prompt = `You are an energy cost analyst. A customer wants to know the impact of reducing their energy consumption by ${reductionPct * 100}% over ${hoursNum} hours.
+
+
+    Current total estimated cost: $${totalCurrentCost.toFixed(2)}
+    Projected total cost after reduction: $${totalProjectedCost.toFixed(2)}
+    Total estimated saving: $${totalSaving.toFixed(2)}
+    Rate used: $${ratePerKwh}/kWh
+
+    Device breakdown:
+    ${deviceCosts.map(d => `${d.device}: currently ${d.avg_watts}W avg, costs $${d.current_cost}, would save $${d.saving}`).join('\n')}
+
+    Write a concise 2-3 sentence narrative for the customer explaining the impact of this reduction. Start with "A ${reductionPct * 100}% reduction in consumption...". Mention the total saving and highlight the highest saving device.`;
+
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        max_tokens: 150,
+        messages: [{ role: 'user', content: prompt }],
+        }),
+    });
+
+    const json = await response.json() as any;
+    const narrative = json.choices?.[0]?.message?.content ?? 'Unable to generate analysis.';
+
+    return reply.send({
+        reduction: reductionPct * 100,
+        hours: hoursNum,
+        rate: ratePerKwh,
+        totalCurrentCost: Math.round(totalCurrentCost * 100) / 100,
+        totalProjectedCost: Math.round(totalProjectedCost * 100) / 100,
+        totalSaving: Math.round(totalSaving * 100) / 100,        
+        narrative,
+        devices: deviceCosts,
+    });
+});
+
 
 function get_readings(latest: any) {
     // extract key readings

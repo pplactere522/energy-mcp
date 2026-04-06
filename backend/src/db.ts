@@ -279,3 +279,20 @@ export function getDeviceHealthData(uid: string): {
     last_seen: string;
   }[];
 }
+
+export function getDeviceWattReadings(uid: string): {
+  device_id: string;
+  avg_watts: number;
+  last_seen: string;
+}[] {
+    return db.prepare(`
+        SELECT device_id, AVG(value) as avg_watts, MAX(timestamp) as last_seen
+        FROM device_latest
+        WHERE uid = ? AND field = 'watts'
+        GROUP BY device_id        
+        `).all(uid) as {
+            device_id: string;
+            avg_watts: number;
+            last_seen: string;            
+        }[];
+}

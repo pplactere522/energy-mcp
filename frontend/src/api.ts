@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -198,5 +198,18 @@ export async function fetchDeviceHealthScores(): Promise<{ scores: DeviceHealthS
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch health scores');
+    return res.json();
+}
+
+export async function fetchEnergyCost(
+    reduction: number,
+    hours: number,
+    rate: number
+): Promise<EnergyCostResult> {
+    const res = await fetch(
+        `${API_URL}/energy/cost?reduction=${reduction}&hours=${hours}&rate=${rate}`,
+        { headers: { Authorization: `Bearer ${getToken()}` } }
+    );
+    if (!res.ok) throw new Error('Failed to fetch energy cost analysis');
     return res.json();
 }

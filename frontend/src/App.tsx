@@ -11,6 +11,7 @@ import Settings from './components/Settings';
 import Compare from './components/Compare';
 import Register from './components/Register';
 import Health from './components/Health';
+import EnergyCost from './components/EnergyCost';
 import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
@@ -105,7 +106,16 @@ export default function App() {
                                 <Health />
                             </ProtectedRoute>
                         }
-                    />      
+                    />     
+
+                    <Route 
+                        path="/energycost"
+                        element={
+                            <ProtectedRoute>
+                                <EnergyCost />
+                            </ProtectedRoute>
+                        }
+                    />                          
 
                     <Route path="/" element={<Navigate to="/login" replace />} />
                 </Routes>
