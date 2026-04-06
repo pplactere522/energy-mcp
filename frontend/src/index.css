@@ -180,6 +180,43 @@
 
 :root[data-theme="contrast"] {
   color-scheme: dark;
+  /* High-Contrast Electric Cyan */
+  --accent-rgb: 0 255 255; 
+  --accent-strong-rgb: 153 255 255;
+  --accent-contrast: #000000;
+  
+  /* Pure Black for maximum depth */
+  --page: #000000;
+  --page-rgb: 0 0 0;
+  --panel: #000000;
+  --panel-rgb: 0 0 0;
+  --panel-2: #080808;
+  --panel-2-rgb: 8 8 8;
+  --panel-3: #121212;
+  --panel-3-rgb: 18 18 18;
+
+  /* Max brightness text */
+  --text-strong: #FFFFFF;
+  --text: #FFFFFF;
+  --text-muted: #F5F5F5;
+  --text-dim: #EBEBEB;
+
+  /* High-visibility white borders */
+  --border: #FFFFFF;
+  --border-strong: #FFFFFF;
+  
+  --bg-gradient: none;
+  
+  /* Charting in Cyan/White */
+  --chart-grid: rgba(0, 255, 255, 0.25);
+  --chart-axis: #FFFFFF;
+  --chart-tooltip-bg: #000000;
+  --chart-tooltip-text: #FFFFFF;
+  --chart-tooltip-border: #00FFFF;
+}
+
+:root[data-theme="hubbell"] {
+  color-scheme: dark;
   --accent-rgb: 250 204 21;
   --accent-strong-rgb: 245 158 11;
   --accent-contrast: #0a0a0a;

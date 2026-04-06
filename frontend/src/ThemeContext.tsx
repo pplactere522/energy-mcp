@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { loadSettings, saveSettings } from './api';
 
-export type Theme = 'dark' | 'darker' | 'slate' | 'light' | 'oceanic' | 'pastel' | 'contrast';
+export type Theme = 'dark' | 'darker' | 'slate' | 'light' | 'oceanic' | 'pastel' | 'contrast' | "hubbell";
 
 interface ThemeContextValue {
     theme: Theme;
@@ -10,7 +10,7 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-const THEME_OPTIONS: Theme[] = ['dark', 'darker', 'slate', 'light', 'oceanic', 'pastel', 'contrast'];
+const THEME_OPTIONS: Theme[] = ['dark', 'darker', 'slate', 'light', 'oceanic', 'pastel', 'contrast', 'hubbell'];
 
 function normalizeTheme(value: unknown): Theme {
     return THEME_OPTIONS.includes(value as Theme) ? (value as Theme) : 'dark';

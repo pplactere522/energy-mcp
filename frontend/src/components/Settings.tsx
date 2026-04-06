@@ -195,6 +195,7 @@ export default function Settings() {
                         { value: 'oceanic', label: 'Oceanic', swatch: '#0b2a3a' },
                         { value: 'pastel', label: 'Pastel', swatch: '#f6f1f7' },
                         { value: 'contrast', label: 'High Contrast', swatch: '#000000' },
+                        { value: 'hubbell', label: 'Hubbell', swatch: '#000001' },
                     ] as { value: Theme; label: string; swatch: string }[]).map(opt => (
                         <button
                             key={opt.value}
