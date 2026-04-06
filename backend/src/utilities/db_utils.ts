@@ -13,3 +13,13 @@ export interface MeterInfo {
     serial: string;
     location: string;
 }
+
+export interface DigestSubscription {
+  id: number;
+  uid: string;
+  email: string;
+  frequency: 'daily' | 'weekly';
+  day_of_week: number;
+  send_time: string;
+  active: number;
+}

@@ -6,23 +6,19 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as dotenv from 'dotenv';
 import { EnergyMCPClient } from './mcpClient.js';
-import { getMeterInfo, 
-    getFacilityDevices,
-     getLatestReadings,
-      getAnomalyCount,
-       getPQEventCount,
-        getDeviceStatus,
-         getRecentReadings,
-          getWaveformEvents,
-           getWaveformSamples,
-            getCompareReadings, 
-            getFacilitySummaryData,
-            getAnomalyTrends,
-            getDeviceHealthData,
-            getDeviceWattReadings} from './db.js';
-import { initUsersTable, getUserByUsername, getUserById, getUserByEmail, createUser } from './db';
+import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
+    getMeterInfo, getFacilityDevices, getLatestReadings, getAnomalyCount,
+    getPQEventCount, getDeviceStatus, getRecentReadings, getWaveformEvents,
+    getWaveformSamples, getCompareReadings, getFacilitySummaryData, getAnomalyTrends,
+    getDeviceHealthData, getDeviceWattReadings, getDigestSubscription, getAllActiveSubscriptions,
+    upsertDigestSubscription, deleteDigestSubscription } from './db.js';
+import type { DigestSubscription } from './utilities/db_utils';
+import { generateDigestHtml } from './digestService';
+import { get_readings } from './utilities/endpoint_utils'
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
+import { sendEmail } from './emailClient';
+import cron from 'node-cron';
 
 dotenv.config();
 
@@ -33,7 +29,7 @@ const app = Fastify({
 
 const client = new EnergyMCPClient();
 
-initUsersTable();
+initDB();
 
 // ─────────────────────────────────────────────
 // Plugins
@@ -630,49 +626,47 @@ app.get('/energy/cost', { preHandler: authenticate }, async (request, reply) => 
     });
 });
 
+app.post('/digest/subscribe', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
 
-function get_readings(latest: any) {
-    // extract key readings
-    const getReading = (field: string) => 
-        latest.find((r: any) => r.field === field)?.value || null;    
-    return {
-        voltage_a:   getReading('readings.voltage.a'),
-        voltage_b:   getReading('readings.voltage.b'),
-        voltage_c:   getReading('readings.voltage.c'),
-        current_a:    getReading('readings.current.a'),
-        current_b:    getReading('readings.current.b'),
-        current_c:    getReading('readings.current.c'),
-        watts_total : getReading('readings.watts.total'),
-        energy_wh_q14: getReading('energy.wh.q14'),
-        energy_wh_q23: getReading('energy.wh.q23'),
-        energy_varh_q12: getReading('energy.varh.q12'),
-        energy_varh_q34: getReading('energy.varh.q34'),               
-        energy_vah_q1234: getReading('energy.vah.q1234'),                
-        energy_interval_wh_q14: getReading('energy.interval.wh.q14'),
-        energy_interval_wh_q23: getReading('energy.interval.wh.q23'),
-        energy_interval_varh_q12: getReading('energy.interval.varh.q12'),
-        energy_interval_varh_q34: getReading('energy.interval.varh.q34'),               
-        energy_interval_vah_q1234: getReading('energy.interval.vah.q1234'),
-        demand_interval_wh_q14: getReading('demand.interval.wh.q14'),
-        demand_interval_wh_q23: getReading('demand.interval.wh.q23'),
-        demand_interval_varh_q12: getReading('demand.interval.varh.q12'),
-        demand_interval_varh_q34: getReading('demand.interval.varh.q34'),               
-        demand_interval_vah_q1234: getReading('demand.interval.vah.q1234'),                
-        demand_watt_pos_total: getReading('demand.watt.pos.total'),
-        demand_watt_neg_total: getReading('demand.watt.neg.total'),
-        demand_var_pos_total: getReading('demand.var.pos.total'),
-        demand_var_neg_total: getReading('demand.var.neg.total'),                
-        demand_va_total: getReading('demand.var.total'),                
-        frequency:    getReading('readings.frequency'),
-        power_factor: getReading('readings.powerfactor.total'),
-        thd_voltage_a: getReading('thd.voltage.a'),
-        thd_voltage_b: getReading('thd.voltage.b'),
-        thd_voltage_c: getReading('thd.voltage.c'),
-        thd_current_a: getReading('thd.current.a'),
-        thd_current_b: getReading('thd.current.b'),
-        thd_current_c: getReading('thd.current.c'),            
+    const { email, frequency, dayOfWeek, sendTime } = request.body as {
+        email: string;
+        frequency: 'daily' | 'weekly';
+        dayOfWeek: number;
+        sendTime: string;
     };
-}
+
+    console.log(`storing: ${email} : ${frequency} : ${sendTime}`);
+
+
+    if (!email || !frequency || !sendTime) {
+        return reply.status(400).send({ error: 'email, frequency and sendTime are required' });
+    }  
+
+    upsertDigestSubscription(user.uid, email, frequency, dayOfWeek ?? 1, sendTime);
+    return reply.send({ message: 'Subscription saved' });
+});
+
+
+app.get('/digest/subscription', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+
+    const sub = getDigestSubscription(user.uid);
+    return reply.send({ subscription: sub ?? null });
+});
+
+app.delete('/digest/unsubscribe', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+
+    deleteDigestSubscription(user.uid);
+    return reply.send({ message: 'Unsubscribed' });
+});
+
 
 // ─────────────────────────────────────────────
 // Start server
@@ -680,6 +674,27 @@ function get_readings(latest: any) {
 try {
     await app.listen({ port: 8000, host: '0.0.0.0' });
     console.log('Server running at http://localhost:8000');
+
+    cron.schedule('* * * * *', async () => {
+        const now = new Date();
+        const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const currentDay = now.getDay(); // 0 = Sunday, 1 = Monday...    
+        
+        const subscriptions = getAllActiveSubscriptions();
+
+        for (const sub of subscriptions) {
+            if (sub.send_time !== currentTime) continue;
+            if (sub.frequency === 'weekly' && sub.day_of_week !== currentDay) continue;
+
+            try {
+                const html = await generateDigestHtml(sub.uid);
+                await sendEmail(sub.email, '⚡ Your Energy Portal Digest', html)
+                console.log(`Digest sent to ${sub.email}`);
+            } catch (err) {
+                console.error(`Failed to send digest to ${sub.email}:`, err);
+            }
+        }
+    })
 } catch (err) {
     app.log.error(err);
     process.exit(1);

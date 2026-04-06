@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
-import type { User, MeterInfo } from './utilities/db_utils';
+import type { User, MeterInfo, DigestSubscription } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -136,7 +136,13 @@ export function getCompareReadings(
   }[];
 }
 
-export function initUsersTable() {
+export function initDB() {
+    console.log('Initializing database');
+    initUsersTable();
+    initDigestTable();
+}
+
+function initUsersTable() {
     db.exec(`
         CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -295,4 +301,52 @@ export function getDeviceWattReadings(uid: string): {
             avg_watts: number;
             last_seen: string;            
         }[];
+}
+
+function initDigestTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS digest_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uid TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL,
+      frequency TEXT NOT NULL DEFAULT 'weekly',
+      day_of_week INTEGER DEFAULT 1,
+      send_time TEXT NOT NULL DEFAULT '08:00',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+}
+
+export function getDigestSubscription(uid: string): DigestSubscription | undefined {
+  return db.prepare('SELECT * FROM digest_subscriptions WHERE uid = ?')
+    .get(uid) as DigestSubscription | undefined;
+}
+
+export function getAllActiveSubscriptions(): DigestSubscription[] {
+    return db.prepare('SELECT * FROM digest_subscriptions WHERE active = 1')
+        .all() as DigestSubscription[];
+}
+
+export function upsertDigestSubscription(
+  uid: string,
+  email: string,
+  frequency: 'daily' | 'weekly',
+  dayOfWeek: number,
+  sendTime: string    
+): void {
+    db.prepare(`
+        INSERT INTO digest_subscriptions (uid, email, frequency, day_of_week, send_time, active)
+        VALUES (?, ?, ?, ?, ?, 1)
+        ON CONFLICT(uid) DO UPDATE SET
+        email = excluded.email,
+        frequency = excluded.frequency,
+        day_of_week = excluded.day_of_week,
+        send_time = excluded.send_time,
+        active = 1        
+        `).run(uid, email, frequency, dayOfWeek, sendTime);
+}
+
+export function deleteDigestSubscription(uid: string): void {
+    db.prepare('DELETE FROM digest_subscriptions WHERE uid = ?').run(uid);
 }

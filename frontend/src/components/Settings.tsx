@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../AuthContext';
 import { useNavigate } from 'react-router-dom';
 import ChatWindow from './ChatWindow.tsx';
-import { saveSettings, loadSettings } from '../api';
+import { saveSettings, loadSettings, fetchDigestSubscription, saveDigestSubscription, cancelDigestSubscription } from '../api';
 import { useTheme, type Theme } from '../ThemeContext';
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type AIModel = 'openai' | 'ollama'
 
@@ -11,7 +13,7 @@ export default function Settings() {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const { theme, setTheme } = useTheme();
-
+    
     //Profile
     const [name, setName] = useState(user?.username || '');
     const [email, setEmail] = useState('');
@@ -23,6 +25,48 @@ export default function Settings() {
     
     // AI Model
     const [aiModel, setAiModel] = useState<AIModel>('openai');
+
+    //Email
+    const [sub, setSub] = useState<{ email: string; frequency: 'daily' | 'weekly'; dayOfWeek: number; sendTime: string } | null>(null);
+    const [subForm, setSubForm] = useState({ email: '', frequency: 'weekly' as 'daily' | 'weekly', dayOfWeek: 1, sendTime: '08:00' });
+    const [subLoading, setSubLoading] = useState(false);
+    const [subMessage, setSubMessage] = useState<string | null>(null);
+
+    useEffect(() => {
+        fetchDigestSubscription().then(({ subscription }) => {
+            if(subscription) {
+                setSub(subscription);
+                setSubForm(subscription);
+            }
+        });
+    }, [])
+
+    async function handleSubscribe() {
+        setSubLoading(true);
+        setSubMessage(null);
+        try {
+            await saveDigestSubscription(subForm);
+            setSub(subForm);
+            setSubMessage('Subscription saved!');            
+        } catch {
+            setSubMessage('Failed to save subscription.');
+        } finally {
+            setSubLoading(false);
+        }
+    }
+
+    async function handleUnsubscribe() {
+        setSubLoading(true);
+        try {
+            await cancelDigestSubscription();
+            setSub(null);
+            setSubMessage('Unsubscribed!');            
+        } catch {
+            setSubMessage('Failed to unsubscribe.');
+        } finally {
+            setSubLoading(false);
+        }
+    }
 
     // Save feedback
     const [saved, setSaved] = useState(false);
@@ -169,7 +213,105 @@ export default function Settings() {
                         </button>
                     ))}
                 </div>
-            </section>            
+            </section>  
+
+            
+            {/* Email Digest */}  
+            <section className="bg-gray-800 border border-gray-700 rounded-xl p-6 space-y-4">
+                
+                <h2 className="text-sm font-semibold text-white">Email Digest</h2>
+
+                {sub && (
+                    <div className="bg-indigo-600/10 border border-indigo-500/30 rounded-lg px-4 py-3 text-sm text-indigo-300">
+                    ✅ Active — sending {sub.frequency === 'daily' ? 'daily' : `every ${DAYS[sub.dayOfWeek]}`} at {sub.sendTime} to {sub.email}
+                    </div>
+                )}
+
+                <div className="space-y-3">
+                    <div>
+                    <label className="block text-xs text-gray-400 mb-1">Email address</label>
+                    <input
+                        type="email"
+                        value={subForm.email}
+                        onChange={(e) => setSubForm(prev => ({ ...prev, email: e.target.value }))}
+                        className="w-full bg-gray-700 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        placeholder="you@example.com"
+                    />
+                    </div>
+
+                    <div>
+                    <label className="block text-xs text-gray-400 mb-1">Frequency</label>
+                    <div className="flex gap-2">
+                        {(['daily', 'weekly'] as const).map((f) => (
+                        <button
+                            key={f}
+                            onClick={() => setSubForm(prev => ({ ...prev, frequency: f }))}
+                            className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors capitalize ${
+                            subForm.frequency === f
+                                ? 'bg-indigo-600 text-white'
+                                : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                            }`}
+                        >
+                            {f}
+                        </button>
+                        ))}
+                    </div>
+                    </div>
+
+                    {subForm.frequency === 'weekly' && (
+                    <div>
+                        <label className="block text-xs text-gray-400 mb-1">Day of week</label>
+                        <select
+                        value={subForm.dayOfWeek}
+                        onChange={(e) => setSubForm(prev => ({ ...prev, dayOfWeek: parseInt(e.target.value) }))}
+                        className="bg-gray-700 text-white rounded-lg px-3 py-2 text-sm"
+                        >
+                        {DAYS.map((day, i) => (
+                            <option key={i} value={i}>{day}</option>
+                        ))}
+                        </select>
+                    </div>
+                    )}
+
+                    <div>
+                    <label className="block text-xs text-gray-400 mb-1">Send time</label>
+                    <input
+                        type="time"
+                        value={subForm.sendTime}
+                        onChange={(e) => setSubForm(prev => ({ ...prev, sendTime: e.target.value }))}
+                        className="bg-gray-700 text-white rounded-lg px-3 py-2 text-sm"
+                    />
+                    </div>
+                </div>
+
+                {subMessage && (
+                    <p className={`text-sm ${subMessage.includes('Failed') ? 'text-red-400' : 'text-green-400'}`}>
+                    {subMessage}
+                    </p>
+                )}
+
+                <div className="flex gap-2">
+                    <button
+                    onClick={handleSubscribe}
+                    disabled={subLoading}
+                    className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                    >
+                    {sub ? 'Update' : 'Subscribe'}
+                    </button>
+                    {sub && (
+                    <button
+                        onClick={handleUnsubscribe}
+                        disabled={subLoading}
+                        className="bg-gray-700 hover:bg-gray-600 disabled:opacity-50 text-gray-300 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                    >
+                        Unsubscribe
+                    </button>
+                    )}
+                </div>                
+            </section>
+
+
+
 
             {/* Account */}
             <section className="bg-gray-800 border border-gray-700 rounded-xl p-6 space-y-4">

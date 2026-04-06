@@ -34,3 +34,10 @@ export interface EnergyCostResult {
     saving: number;
   }[];
 }
+
+export interface DigestSubscription {
+  email: string;
+  frequency: 'daily' | 'weekly';
+  dayOfWeek: number;
+  sendTime: string;
+}

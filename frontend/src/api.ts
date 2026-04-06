@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData, EnergyCostResult } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -212,4 +212,29 @@ export async function fetchEnergyCost(
     );
     if (!res.ok) throw new Error('Failed to fetch energy cost analysis');
     return res.json();
+}
+
+export async function fetchDigestSubscription(): Promise<{ subscription: DigestSubscription | null }> {
+    const res = await fetch(`${API_URL}/digest/subscription`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch subscription');
+    return res.json();
+}
+
+export async function saveDigestSubscription(data: DigestSubscription): Promise<void> {
+    const res = await fetch(`${API_URL}/digest/subscribe`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error('Failed to save subscription');
+}
+
+export async function cancelDigestSubscription(): Promise<void> {
+    const res = await fetch(`${API_URL}/digest/unsubscribe`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to cancel subscription');
 }
