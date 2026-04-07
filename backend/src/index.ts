@@ -12,9 +12,8 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getWaveformSamples, getCompareReadings, getFacilitySummaryData, getAnomalyTrends,
     getDeviceHealthData, getDeviceWattReadings, getDigestSubscription, getAllActiveSubscriptions,
     upsertDigestSubscription, deleteDigestSubscription } from './db.js';
-import type { DigestSubscription } from './utilities/db_utils';
 import { generateDigestHtml } from './digestService';
-import { get_readings } from './utilities/endpoint_utils'
+import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { sendEmail } from './emailClient';
@@ -311,19 +310,7 @@ app.get('/facility/summary', { preHandler: authenticate }, async (request, reply
 
     Write the summary directly to the customer, starting with "Your facility...".`;
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
-        },
-        body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        max_tokens: 150,
-        messages: [{ role: 'user', content: prompt }],
-        }),
-    });
-
+    const response = await getAIResponse(prompt, 150);
     const json = await response.json() as any;
     const summary = json.choices?.[0]?.message?.content ?? 'Unable to generate summary.';
 
@@ -375,19 +362,7 @@ app.get('/facility/insights', { preHandler: authenticate }, async (request, repl
     Anomaly trend data (voltage and power factor anomalies per device per month):
     ${trendSummary}`;
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
-        },
-        body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        max_tokens: 200,
-        messages: [{ role: 'user', content: prompt }],
-        }),
-    });
-
+    const response = await getAIResponse(prompt, 200)
     const json = await response.json() as any;
     const insight = json.choices?.[0]?.message?.content ?? 'Unable to generate insights.';
 
@@ -426,19 +401,7 @@ app.get('/facility/health', { preHandler: authenticate }, async (request, reply)
     Device data (last 90 days):
     ${JSON.stringify(deviceSummary, null, 2)}`;
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
-        },
-        body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        max_tokens: 800,
-        messages: [{ role: 'user', content: prompt }],
-        }),
-    });
-
+    const response = await getAIResponse(prompt, 800)
     const json = await response.json() as any;
     const raw = json.choices?.[0]?.message?.content ?? '[]';
 
@@ -598,19 +561,7 @@ app.get('/energy/cost', { preHandler: authenticate }, async (request, reply) => 
 
     Write a concise 2-3 sentence narrative for the customer explaining the impact of this reduction. Start with "A ${reductionPct * 100}% reduction in consumption...". Mention the total saving and highlight the highest saving device.`;
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
-        },
-        body: JSON.stringify({
-        model: 'gpt-4o-mini',
-        max_tokens: 150,
-        messages: [{ role: 'user', content: prompt }],
-        }),
-    });
-
+    const response = await getAIResponse(prompt, 150);
     const json = await response.json() as any;
     const narrative = json.choices?.[0]?.message?.content ?? 'Unable to generate analysis.';
 

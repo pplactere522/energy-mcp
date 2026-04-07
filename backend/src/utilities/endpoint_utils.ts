@@ -40,3 +40,18 @@ export function get_readings(latest: any) {
         thd_current_c: getReading('thd.current.c'),            
     };
 }
+
+export async function getAIResponse(prompt: string, max_tokens: number = 500) {
+    return await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+        model: process.env.OPENAI_MODEL,
+        max_tokens: max_tokens,
+        messages: [{ role: 'user', content: prompt }],
+        }),
+    });
+}
