@@ -663,19 +663,19 @@ app.get('/scheduled-reports', { preHandler: authenticate }, async (request, repl
 
 app.post('/scheduled-reports', { preHandler: authenticate }, async (request, reply) => {
     const user = request.user as { uid: string };
-    const { reportType, frequency, dayOfWeek, sendTime, email } = request.body as {
-        reportType: string;
+    const { report_type, frequency, day_of_week, send_time, email } = request.body as {
+        report_type: string;
         frequency: 'daily' | 'weekly';
-        dayOfWeek?: number;
-        sendTime: string;
+        day_of_week?: number;
+        send_time: string;
         email: string;
     };
-
-    if (!reportType || !frequency || !sendTime || !email) {
-        return reply.status(400).send({ error: 'reportType, frequency, sendTime and email are required' });
+    if (!report_type || !frequency || !send_time || !email) {
+        
+        return reply.status(400).send({ error: 'report_type, frequency, send_time and email are required' });
     }
 
-    createScheduledReport(user.uid, reportType, frequency, dayOfWeek ?? 1, sendTime, email);
+    createScheduledReport(user.uid, report_type, frequency, day_of_week ?? 1, send_time, email);
     return reply.status(201).send({ message: 'Scheduled report created' });
 });
 

@@ -414,18 +414,19 @@ export function getAllActiveScheduledReports(): ScheduledReport[] {
 
 export function createScheduledReport(
   uid: string,
-  reportType: string,
+  report_type: string,
   frequency: 'daily' | 'weekly',
-  dayOfWeek: number,
-  sendTime: string,
+  day_of_week: number,
+  send_time: string,
   email: string    
 ): void {
     db.prepare(`
         INSERT INTO scheduled_reports (uid, report_type, frequency, day_of_week, send_time, email)
         VALUES (?, ?, ?, ?, ?, ?)
-    `).run(uid, reportType, frequency, dayOfWeek, sendTime, email);
+    `).run(uid, report_type, frequency, day_of_week, send_time, email);
 }
 
 export function deleteScheduledReport(uid: string, id: number): void {
     db.prepare('UPDATE scheduled_reports SET active = 0 WHERE uid = ? AND id = ?').run(uid, id);
 }
+ 
