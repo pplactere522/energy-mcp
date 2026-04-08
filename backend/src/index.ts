@@ -10,14 +10,14 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getMeterInfo, getFacilityDevices, getLatestReadings, getAnomalyCount,
     getPQEventCount, getDeviceStatus, getRecentReadings, getWaveformEvents,
     getWaveformSamples, getCompareReadings, getFacilitySummaryData, getAnomalyTrends,
-    getDeviceHealthData, getDeviceWattReadings, getDigestSubscription, getAllActiveSubscriptions,
-    upsertDigestSubscription, deleteDigestSubscription } from './db.js';
-import { generateDigestHtml } from './digestService';
+    getDeviceHealthData, getDeviceWattReadings, getDigestSubscription,
+    upsertDigestSubscription, deleteDigestSubscription,
+    getAlerts, createAlert, deleteAlert,
+    getScheduledReports, createScheduledReport, deleteScheduledReport } from './db.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
-import { sendEmail } from './emailClient';
-import cron from 'node-cron';
+import { Scheduler } from './scheduler.js';
 
 dotenv.config();
 
@@ -27,6 +27,7 @@ const app = Fastify({
 });
 
 const client = new EnergyMCPClient();
+const sched = new Scheduler();
 
 initDB();
 
@@ -618,34 +619,82 @@ app.delete('/digest/unsubscribe', { preHandler: authenticate }, async (request, 
     return reply.send({ message: 'Unsubscribed' });
 });
 
+// Alerts
+app.get('/alerts', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+    
+    return reply.send({ alerts: getAlerts(user.uid) });
+});
+
+app.post('/alerts', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+    
+    const { deviceIds, alert_type, threshold, email } = request.body as {
+        deviceIds: string[];
+        alert_type: string;
+        threshold?: number;
+        email: string;
+    };
+
+    if (!deviceIds || !alert_type || !email) {
+        return reply.status(400).send({ error: 'deviceId, alert_type and email are required' });
+    }
+
+    createAlert(user.uid, deviceIds, alert_type, threshold ?? null, email);
+    return reply.status(201).send({ message: 'Alert created' });    
+});
+
+app.delete('/alerts/:id', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
+    
+    const { id } = request.params as { id: string };
+    deleteAlert(user.uid, parseInt(id));
+    return reply.send({ message: 'Alert Detected' });
+});
+
+// Scheduled Reports
+app.get('/scheduled-reports', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    return reply.send({ reports: getScheduledReports(user.uid) });
+});
+
+app.post('/scheduled-reports', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { reportType, frequency, dayOfWeek, sendTime, email } = request.body as {
+        reportType: string;
+        frequency: 'daily' | 'weekly';
+        dayOfWeek?: number;
+        sendTime: string;
+        email: string;
+    };
+
+    if (!reportType || !frequency || !sendTime || !email) {
+        return reply.status(400).send({ error: 'reportType, frequency, sendTime and email are required' });
+    }
+
+    createScheduledReport(user.uid, reportType, frequency, dayOfWeek ?? 1, sendTime, email);
+    return reply.status(201).send({ message: 'Scheduled report created' });
+});
+
+app.delete('/scheduled-reports/:id', { preHandler: authenticate }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { id } = request.params as { id: string };
+    deleteScheduledReport(user.uid, parseInt(id));
+    return reply.send({ message: 'Scheduled report deleted' });
+});
 
 // ─────────────────────────────────────────────
 // Start server
 // ─────────────────────────────────────────────
 try {
+    await sched.Run();
+
     await app.listen({ port: 8000, host: '0.0.0.0' });
     console.log('Server running at http://localhost:8000');
 
-    cron.schedule('* * * * *', async () => {
-        const now = new Date();
-        const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        const currentDay = now.getDay(); // 0 = Sunday, 1 = Monday...    
-        
-        const subscriptions = getAllActiveSubscriptions();
-
-        for (const sub of subscriptions) {
-            if (sub.send_time !== currentTime) continue;
-            if (sub.frequency === 'weekly' && sub.day_of_week !== currentDay) continue;
-
-            try {
-                const html = await generateDigestHtml(sub.uid);
-                await sendEmail(sub.email, '⚡ Your Energy Portal Digest', html)
-                console.log(`Digest sent to ${sub.email}`);
-            } catch (err) {
-                console.error(`Failed to send digest to ${sub.email}:`, err);
-            }
-        }
-    })
 } catch (err) {
     app.log.error(err);
     process.exit(1);

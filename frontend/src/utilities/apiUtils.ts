@@ -41,3 +41,21 @@ export interface DigestSubscription {
   dayOfWeek: number;
   sendTime: string;
 }
+
+export interface AlertConfig {
+  id?: number;
+  device_id: string;
+  deviceIds?: string[];
+  alert_type: string;
+  threshold?: number;
+  email: string;
+}
+
+export interface ScheduledReportConfig {
+  id?: number;
+  report_type: string;
+  frequency: 'daily' | 'weekly';
+  day_of_week: number;
+  send_time: string;
+  email: string;
+}

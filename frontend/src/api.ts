@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, ScheduledReportConfig } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -237,4 +237,59 @@ export async function cancelDigestSubscription(): Promise<void> {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to cancel subscription');
+}
+
+export async function fetchAlerts(): Promise<{ alerts: AlertConfig[] }> {
+    const res = await fetch(`${API_URL}/alerts`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch alerts');
+    return res.json();
+}
+
+export async function createAlert(data: {
+  deviceIds: string[];
+  alert_type: string;
+  threshold?: number;
+  email: string;
+}): Promise<void> {
+    const res = await fetch(`${API_URL}/alerts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error('Failed to create alert');
+}
+
+export async function deleteAlert(id: number): Promise<void> {
+    const res = await fetch(`${API_URL}/alerts/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to delete alert');
+}
+
+export async function fetchScheduledReports(): Promise<{ reports: ScheduledReportConfig[] }> {
+    const res = await fetch(`${API_URL}/scheduled-reports`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch scheduled reports');
+    return res.json();
+}
+
+export async function createScheduledReport(data: Omit<ScheduledReportConfig, 'id'>): Promise<void> {
+    const res = await fetch(`${API_URL}/scheduled-reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error('Failed to create scheduled report');
+}
+
+export async function deleteScheduledReport(id: number): Promise<void> {
+    const res = await fetch(`${API_URL}/scheduled-reports/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to delete scheduled report');
 }

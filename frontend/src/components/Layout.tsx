@@ -2,8 +2,8 @@ import { useNavigate } from "react-router-dom";
 import { type JSX } from "react";
 import { clearToken } from "../api";
 import { useAuth } from "../AuthContext";
-import { useChatHistory } from "../hooks/useChatHistory";
 import SidebarNavLink from "./SidebarNavLink";
+import SizebarNavGroup from "./SidebarNavGroup";
 
 interface LayoutProps {
     children: React.ReactNode;
@@ -12,7 +12,7 @@ interface LayoutProps {
 export default function Layout({ children }: LayoutProps): JSX.Element {
     const navigate = useNavigate();
     const { user }  = useAuth();
-    const chatHistory = useChatHistory();
+    // const chatHistory = useChatHistory();
 
     function handleLogout() {
         clearToken();
@@ -36,12 +36,33 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
                     <SidebarNavLink to="/compare" label="⚖️ Compare" />
                     <SidebarNavLink to="/health" label="❤️ Health" />
                     <SidebarNavLink to="/energycost" label="💰 Energy Cost" />
-                    <SidebarNavLink to="/chat" label="💬 Chat" />
+                    {/* <SidebarNavLink to="/reports" label="📊 Reports" /> */}
+
+                    <SidebarNavLink to="/scheduler" label="📅 Scheduler" />
+                    <SidebarNavLink to="/billing" label="💸 Billing" />
+
+
+                    <SizebarNavGroup label="Reports" icon="📊">
+                        {[
+                            { to: '/report', label: 'Report', icon: '📄' },
+                            { to: '/reports/csuite', label: 'C-Suite', icon: '🏨' },
+                            { to: '/reports/billing', label: 'Billing', icon: '💲' },
+                        ]}
+                    </SizebarNavGroup>
+
+                    <SizebarNavGroup label="History" icon="📜">
+                        {[
+                            { to: '/chathistory', label: 'Chat History', icon: '📄' },
+                            { to: '/emailhistory', label: 'Email History', icon: '📧' },
+                        ]}
+                    </SizebarNavGroup>                    
                 </div>
 
                 {/* Chat history */}
                 <div className="flex-1 overflow-y-auto p-3">
-                    <SidebarNavLink to="/chathistory" label="📜 Chat History" />
+                    {/* <SidebarNavLink to="/chathistory" label="📜 Chat History" />
+
+                    
                     <div className="space-y-1">
                         {chatHistory.slice(0, 5).map(session => (
                         <button
@@ -52,11 +73,13 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
                             <div className="text-xs text-gray-600 mt-0.5">{session.date}</div>
                         </button>
                         ))}
-                    </div>
+                    </div> */}
                 </div>
 
                 {/* Bottom - settings + logout */}
                 <div className="p-3 border-t border-gray-800 space-y-1">
+                    <SidebarNavLink to="/chat" label="💬 Chat" />
+
                     <SidebarNavLink to="/settings" label="⚙️ Settings" />
                     <button
                         onClick={handleLogout}

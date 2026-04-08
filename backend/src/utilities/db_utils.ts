@@ -23,3 +23,24 @@ export interface DigestSubscription {
   send_time: string;
   active: number;
 }
+
+export interface Alert {
+    id: number;
+    uid: string;
+    device_id: string;
+    alert_type: string;
+    threshold: number | null;
+    email: string;
+    active: number;
+}
+
+export interface ScheduledReport {
+    id: number;
+    uid: string;
+    report_type: string;
+    frequency: 'daily' | 'weekly';
+    day_of_week: number;
+    send_time: string;
+    email: string;
+    active: number;
+}

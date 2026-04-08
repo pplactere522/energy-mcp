@@ -16,12 +16,12 @@ Built as a learning project using the HuggingFace MCP Servers course.
 
 ## Tech Stack
 
-- **Backend:** Node.js / TypeScript with Fastify, JWT auth
-- **Frontend:** React + TypeScript + Vite + Tailwind CSS
+- **Backend:** Node.js / TypeScript with Fastify, JWT auth, bcryptjs, nodemailer, node-cron, twilio
+- **Frontend:** React + TypeScript + Vite + Tailwind CSS, recharts
 - **AI:** OpenAI GPT-4o-mini (switchable to local Ollama via `.env USE_OPENAI` flag)
 - **MCP Servers:** Python, stdio transport
 - **Databases:**
-  - SQLite (fake InfluxDB: `histlog`, `wave_log`, `pq_log`, `device_latest`, `device_anomaly_summary`, `device_fields`, `devices`)
+  - SQLite (fake InfluxDB: `histlog`, `wave_log`, `pq_log`, `device_latest`, `device_anomaly_summary`, `device_fields`, `devices`, `users`, `digest_subscriptions`, `alerts`, `scheduled_reports`)
   - ChromaDB (RAG)
 - Python virtual environment in **root folder** (not backend/)
 
@@ -36,6 +36,7 @@ energy-mcp/
 │   │   ├── chroma_db/
 │   │   ├── seed_db.py
 │   │   ├── seed_pqwave.py
+│   │   ├── seed_users.py        ← seeds users table with bcrypt hashed passwords
 │   │   └── ingest_docs.py
 │   ├── src/
 │   │   ├── servers/
@@ -46,31 +47,41 @@ energy-mcp/
 │   │   ├── index.ts
 │   │   ├── mcpClient.ts
 │   │   ├── db.ts
+│   │   ├── emailClient.ts       ← nodemailer Gmail SMTP client
+│   │   ├── smsClient.ts         ← Twilio SMS client (not yet wired to a feature)
+│   │   └── digestService.ts     ← generates HTML digest email
 │   └── ...
 ├── frontend/
 │   ├── src/
 │   │   ├── assets/
 │   │   ├── components/
-│   │   │   ├── Chat.tsx              ← full page chat, no props (uses useAuth + useChat)
-│   │   │   ├── ChatHistory.tsx       ← chat history component
-│   │   │   ├── ChatMessages.tsx      ← shared message UI (compact prop for overlay)
-│   │   │   ├── ChatWindow.tsx        ← collapsible overlay, accepts context prop
+│   │   │   ├── Chat.tsx
+│   │   │   ├── ChatHistory.tsx
+│   │   │   ├── ChatMessages.tsx
+│   │   │   ├── ChatWindow.tsx
+│   │   │   ├── Compare.tsx          ← device comparison page (/compare)
 │   │   │   ├── Device.tsx
 │   │   │   ├── Facility.tsx
-│   │   │   ├── Layout.tsx            ← global layout: sidebar + header
+│   │   │   ├── Health.tsx           ← device health scores page (/health)
+│   │   │   ├── HealthBadge.tsx      ← reusable score badge component
+│   │   │   ├── Layout.tsx
 │   │   │   ├── Login.tsx
-│   │   │   ├── Settings.tsx          ← settings page (localStorage only)
-│   │   │   └── SidebarNavLink.tsx    ← wraps NavLink
+│   │   │   ├── Register.tsx         ← registration page (/register)
+│   │   │   ├── Scheduler.tsx        ← alerts + scheduled reports (/scheduler)
+│   │   │   ├── Settings.tsx
+│   │   │   ├── SidebarNavLink.tsx
+│   │   │   ├── SidebarNavGroup.tsx  ← collapsible sidebar group with sub-items
+│   │   │   └── WhatIf.tsx           ← what-if cost analysis (/whatif)
 │   │   ├── hooks/
-│   │   │   ├── useChat.ts            ← shared hook: messages, input, loading, handleSend
-│   │   │   └── useChatHistory.ts     ← chat history hook
+│   │   │   ├── useChat.ts
+│   │   │   └── useChatHistory.ts
 │   │   ├── utilities/
-│   │   │   ├── DeviceData.tsx        ← shared device interfaces/types
-│   │   │   └── SparkUtils.ts         ← sparkline utilities
+│   │   │   ├── DeviceData.tsx
+│   │   │   └── SparkUtils.ts
 │   │   ├── api.ts
 │   │   ├── App.css
 │   │   ├── App.tsx
-│   │   ├── AuthContext.tsx           ← React auth context
+│   │   ├── AuthContext.tsx
 │   │   ├── index.css
 │   │   └── main.tsx
 │   └── package.json
@@ -91,26 +102,41 @@ energy-mcp/
 - Pre-computed latest reading per uid/device/field
 - Replaces correlated subquery on histlog
 - PRIMARY KEY: `(uid, device_id, field)`
-- Populated once by `seed_db.py`
 
 ### `device_anomaly_summary`
 - Pre-computed monthly anomaly counts per device
 - Fields: `uid`, `device_id`, `month` (YYYY-MM), `voltage_anomalies`, `pf_anomalies`
 - PRIMARY KEY: `(uid, device_id, month)`
-- Replaces full histlog scans in `getAnomalyCount`
 
 ### `device_fields`
 - Pre-computed distinct fields per uid/device
-- Fixes `get_available_fields` MCP tool timeout
 - PRIMARY KEY: `(uid, device_id, field)`
-- Populated from `fields` dict in `seed_db.py` — NOT from histlog scan
 
 ### `devices` (was `meters`)
-- Device/meter reference table — friendly names, serials
 - Fields: `uid`, `device_id`, `name`, `serial`, `location`, `install_date`
 - PRIMARY KEY: `(uid, device_id)`
-- Seeded via loop using `device_ids` dict — names auto-incremented `dev_01`...`dev_n`, serials `00000001`...`0000000n`
-- No formal foreign key needed in SQLite (disabled by default)
+- Seeded via loop — names auto-incremented `dev_01`...`dev_n`
+
+### `users`
+- Fields: `id`, `uid`, `username`, `email`, `password_hash`, `role` (admin/customer), `created_at`
+- Seeded via `seed_users.py` with bcrypt hashed passwords
+- Existing users: pete (admin/u001), tania (u002), sophia (u003), gabriella (u004)
+- New users get UUID uid via `randomUUID()` from Node crypto
+
+### `digest_subscriptions`
+- Fields: `id`, `uid`, `email`, `frequency` (daily/weekly), `day_of_week`, `send_time`, `active`
+- UNIQUE on `uid` — one subscription per user
+- Configured in Settings page
+
+### `alerts`
+- Fields: `id`, `uid`, `device_id`, `alert_type` (peak_demand/predicted_demand/pq/waveform/wages), `threshold`, `email`, `active`
+- Managed on Scheduler page
+- Cron job checks every minute, sends email via nodemailer when triggered
+
+### `scheduled_reports`
+- Fields: `id`, `uid`, `report_type` (jsreport/billing/csuite), `frequency`, `day_of_week`, `send_time`, `email`, `active`
+- Managed on Scheduler page
+- Cron job sends generated report on schedule
 
 ### `wave_log`
 - Waveform events
@@ -124,22 +150,33 @@ energy-mcp/
 ## Key db.ts Query Functions
 
 ```typescript
-// Fast — hits device_latest
-getLatestReadings(uid, deviceId)
-
-// Fast — hits device_anomaly_summary
-getAnomalyCount(uid, deviceId)
-
-// Fast — hits device_latest for last_seen
-getFacilityDevices(uid)
-
-// Joins devices table for friendly name
-getMeterInfo(uid, deviceId): { name, serial, location } | undefined
-
-// Fine as-is
+getLatestReadings(uid, deviceId)           // hits device_latest
+getAnomalyCount(uid, deviceId)             // hits device_anomaly_summary
+getFacilityDevices(uid)                    // joins devices table for device_name
+getMeterInfo(uid, deviceId)                // returns MeterInfo { name, serial, location }
 getPQEventCount(uid, deviceId)
-getRecentReadings(uid, deviceId, field, hours)  // sparklines
+getRecentReadings(uid, deviceId, field, hours)
 getWaveformEvents(uid, deviceId, limit)
+getCompareReadings(uid, deviceIds, field, hours)
+getFacilitySummaryData(uid)                // for AI summary card
+getAnomalyTrends(uid)                      // 90-day trends for predictive insights
+getDeviceHealthData(uid)                   // for AI health scores
+getDeviceWattReadings(uid)                 // avg watts per device for cost estimator
+getUserByUsername(username)
+getUserByUid(uid)
+createUser(uid, username, email, passwordHash, role)
+getDigestSubscription(uid)
+getAllActiveSubscriptions()
+upsertDigestSubscription(uid, email, frequency, dayOfWeek, sendTime)
+deleteDigestSubscription(uid)
+getAlerts(uid)
+getAllActiveAlerts()
+createAlert(uid, deviceId, alertType, threshold, email)
+deleteAlert(uid, id)
+getScheduledReports(uid)
+getAllActiveScheduledReports()
+createScheduledReport(uid, reportType, frequency, dayOfWeek, sendTime, email)
+deleteScheduledReport(uid, id)
 ```
 
 All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType` or `as any`.
@@ -148,11 +185,8 @@ All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType`
 
 ## MCP Tools (`server_db.py`)
 
-- `query_readings` — query histlog with filters
-  - Params: `uid` (required), `field` (required), `device_id` (optional), `measurement`, `date_from`, `date_to`, `aggregation`
-  - Returns device name from `devices` table (not raw device_id)
-  - If `device_id` omitted: queries all devices
-- `get_devices` — resolves friendly meter names to device_id, queries `devices` table
+- `query_readings` — query histlog with filters (uid, field, device_id, measurement, date_from, date_to, aggregation)
+- `get_devices` — resolves friendly meter names to device_id, queries `devices` table (NOT `meters`)
 - `get_available_fields` — queries `device_fields` table (NOT histlog)
 - `get_readings_chart` — matplotlib chart (ImageContent + JSON download URL)
 - `get_trigger_events` — waveform events with RMS
@@ -162,6 +196,7 @@ All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType`
 - `compare_pq_events` — comparison
 - `detect_anomalies` — voltage/current/PF issues
 - `generate_report` — CSV
+- `compare_devices` — multi-device comparison chart; always call `get_devices` first to resolve names to device_ids
 
 ---
 
@@ -169,77 +204,91 @@ All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType`
 
 - `POST /auth/login`
 - `GET /auth/me`
+- `POST /auth/register`
 - `GET /facility` — returns devices with `device_name` from devices table
 - `GET /device/:deviceId` — includes `recent_waveforms` (use `trigger_time`, `trigger_type`)
 - `GET /device/:deviceId/readings`
 - `GET /device/:deviceId/sparkline?field=...&hours=24`
+- `GET /compare?devices=id1,id2&field=...&hours=24`
+- `GET /facility/summary` — AI summary card (GPT narrative)
+- `GET /facility/insights` — AI predictive insights (GPT narrative)
+- `GET /facility/health` — AI device health scores (GPT JSON array)
+- `GET /whatif/cost?reduction=10&hours=720&rate=0.12`
 - `POST /chat` — SSE streaming, accepts `{ message, history, context }`
 - `GET /charts/:filename`
 - `GET /reports/:filename`
+- `GET /digest/subscription`
+- `POST /digest/subscribe`
+- `DELETE /digest/unsubscribe`
+- `GET /alerts`
+- `POST /alerts`
+- `DELETE /alerts/:id`
+- `GET /scheduled-reports`
+- `POST /scheduled-reports`
+- `DELETE /scheduled-reports/:id`
 
 ---
 
 ## Chat Architecture
 
 ### Shared Code
-- `useChat.ts` — custom hook containing all chat logic: state (`messages`, `input`, `loading`), `handleSend`, context passing
+- `useChat.ts` — custom hook: state (`messages`, `input`, `loading`), `handleSend`, context passing
 - `ChatMessages.tsx` — shared message bubble UI, `compact` prop toggles overlay vs full page styles
-- `ChatContext` type defined in `useChat.ts` using discriminated union:
+- `ChatContext` type defined in `useChat.ts` using discriminated union
 
 ### Context Injection
 - Context passed as separate param to `/chat` endpoint — NOT appended to user message
-- Backend (`mcpClient.ts`) builds system prompt dynamically per request:
-  - Facility page: includes all device names + IDs so AI can resolve names without tool call
-  - Device page: tells AI which device is active, always use that `device_id`
-- Discriminated union means check `context.page === 'facility'` not `context.facilityData`
+- Backend (`mcpClient.ts`) builds system prompt dynamically per request
+- Facility page: includes all device names + IDs
+- Device page: tells AI which device is active
+- Discriminated union: check `context.page === 'facility'` not `context.facilityData`
 
 ### Chat.tsx
 - Full page, no props — gets user from `useAuth()`, chat from `useChat()`
 
 ### ChatWindow.tsx
 - Collapsible overlay, accepts `context` prop
-- Passes context to `useChat(context)`
 
 ---
 
 ## Frontend Architecture
 
 ### Auth (`AuthContext.tsx`)
-- `AuthProvider` wraps entire app in `App.tsx`
 - `useAuth()` returns `{ user, login, logout }`
-- `login(token, username, uid)` — stores all three in localStorage
-- `logout()` — clears token + username + uid, navigate to `/login`
-- Token management stays in `api.ts` (`setToken`, `getToken`, `clearToken`)
+- `login(token, username, uid)` — stores in localStorage
+- Token management in `api.ts` (`setToken`, `getToken`, `clearToken`)
 
 ### Routing (`App.tsx`)
-- `/login` — no sidebar
+- `/login`, `/register` — no sidebar
 - All protected routes: `ProtectedRoute` → `Layout` → page component
-- Routes: `/facility`, `/device/:deviceId`, `/chat`, `/settings`
+- Routes: `/facility`, `/device/:deviceId`, `/chat`, `/settings`, `/compare`, `/health`, `/whatif`, `/scheduler`
 
 ### Layout (`Layout.tsx`)
-- Left sidebar: nav links, chat history (placeholder), settings + logout at bottom
-- Top header: `Welcome, {user.username}`, settings icon, sign out
+- Left sidebar with `SidebarNavLink` and `SidebarNavGroup` (collapsible with sub-items)
+- Top header: `Welcome, {user.username}`
 - Uses `useAuth()` — no props needed
 
 ### Settings (`Settings.tsx`)
-- Sections: User Profile, Notifications (toggles), AI Model selector, Account/logout
-- Theme section removed — not feasible to retrofit Tailwind hardcoded colors
-- Persisted to `localStorage` via `saveSettings()` / `loadSettings()` in `api.ts`
-- AI model preference stored but not yet wired to backend `.env` toggle
+- Sections: User Profile, Notifications, AI Model selector, Email Digest subscription, Account/logout
+- Persisted to `localStorage`
+- Theme switching implemented
+
+### Sidebar Navigation
+- Uses `SidebarNavGroup` for collapsible groups with sub-items (e.g. Reports group, History group)
+
+### Facility Page AI Cards
+- AI Summary Card — manual refresh, calls `/facility/summary`
+- Predictive Insights Card — manual refresh, calls `/facility/insights`
+- Device Health Scores Card — manual refresh, calls `/facility/health`
 
 ### TypeScript Patterns
-- Interface field names must match backend JSON keys exactly — mismatches silently return `undefined`
-- Use `?` for optional fields
+- Interface field names must match backend JSON keys exactly
 - `better-sqlite3` `.get()` returns `unknown` — always cast
-- Discriminated unions preferred over optional nested objects for context types
+- Discriminated unions for context types
 
 ### Sparklines
-- `Sparkline` component: pure SVG, `viewBox="0 0 1060 36"`, `w-full` fills container
-- `SparkRow`: label + sparkline + value in flex row
-- Width set by parent — use wide containers, NOT 4-col grid (makes lines short)
-- `loading` prop on `Sparkline` shows blank div instead of "No data" while fetching
-- Data fetched via `/device/:deviceId/sparkline`
-- Field key mapping: `readings.voltage.an` → `voltage_an`
+- Pure SVG, `viewBox="0 0 1060 36"`, `w-full` fills container
+- Width set by parent — use wide containers, NOT 4-col grid
 
 ---
 
@@ -250,23 +299,34 @@ All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType`
 - Charts: `ImageContent` (base64) + `TextContent` (JSON download URL)
 - Token passed as query param for file downloads
 - Conversation history limited to last 10 messages
-- Lazy matplotlib/numpy imports
+- Lazy matplotlib/numpy imports in Python
 - `.env USE_OPENAI` toggles OpenAI vs Ollama
 - `.env PYTHON_PATH` ensures correct venv
-- Theme switching not implemented — requires CSS variables from day one
+- Cron jobs run in `index.ts`: digest sender, alert checker, scheduled report sender
+- Email via nodemailer (Gmail SMTP) — credentials in `.env` as `GMAIL_USER`, `GMAIL_APP_PASSWORD`
+- SMS via Twilio — credentials in `.env` as `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` (not yet wired to a feature)
+- Health scores: all devices currently score 1/10 due to high seeded anomaly counts — known issue, cosmetic for now
 
 ---
 
-## Seed Data (`seed_db.py`)
+## Startup Sequence (`index.ts`)
 
-- `uids`: `["uid"]`
+```typescript
+initUsersTable();
+initDigestTable();
+initAlertTables();
+await seedUsers();  // no-op if already seeded
+```
+
+---
+
+## Seed Data
+
+- `uids`: `["u001", "u002", "u003", "u004"]`
 - `device_ids`: dict of uid → list of UUID device_ids (20 devices total)
 - `fields`: dict of field_name → (min, max) value range
-- `devices` table seeded via loop — counter increments globally across all uids
 - `device_fields` seeded from `fields.keys()` — fast, no histlog scan
-- `device_anomaly_summary` seeded via SQL aggregation — slow one-time run
-- `device_latest` seeded via window function or subquery — slow one-time run
-- Always run from `backend/db/` or adjust DB_PATH accordingly
+- Always run seed scripts from root with venv active
 
 ---
 
@@ -274,31 +334,34 @@ All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType`
 
 - `wave_log` columns: use `trigger_time` and `trigger_type` (not `timestamp`/`type`)
 - Python timestamps written as `"YYYY-MM-DD HH:MM:SS"` — use `.replace(' ', 'T')` before `new Date()` in JS
-- Download link regex occasionally breaks
-- First chart slow (matplotlib cold start)
 - Root `readings.db` is stale — backend always uses `backend/db/readings.db`
-- venv is in root, not backend/ — doc previously said `cd backend` before activate which is wrong
+- venv is in root, not backend/
+- `process_get_devices` in `server_db.py` may still reference `meters` table — should be `devices`
+- New registered users get a UUID uid and will have no devices (device assignment is a future admin feature)
+- Health scores all show 1/10 due to high seeded anomaly data — known, not a bug
 
 ---
 
-## Pending / Next Steps
+## Feature Queue
 
-- Test context injection end to end (code is in place, needs verification)
-- Wire AI model setting from Settings page to backend `.env` toggle
-- Chat history in sidebar (currently hardcoded placeholder)
-- Re-seed db if `device_anomaly_summary` or `device_latest` are empty
-
----
-
-## Planned Features
-
-- Multi-agent architecture
-- PDF reports
-- Predictive insights
-- Device comparison
-- S3 chart storage
-- SSE transport for AWS
-- Real InfluxDB integration
+1. Anomaly explanation — AI explains what likely caused a detected anomaly
+2. Comparative benchmarking — "is my voltage normal compared to typical facilities?"
+3. AI-generated alerts
+4. Multi-agent architecture
+5. Natural language report scheduling
+6. PDF reports
+7. Chat export
+8. Chat sessions
+9. Voice input
+10. Scheduled digest (SMS via Twilio — delivery method TBD)
+11. Expand RAG knowledge base (real company docs)
+12. Admin view — manage users and device assignments
+13. Role based access control
+14. "How it works" explainer modal
+15. Device detail history tab
+16. Energy cost estimator (deferred)
+17. Anomaly timeline (deferred)
+18. MCP tool for what-if analysis
 
 ---
 
@@ -308,3 +371,4 @@ All use `better-sqlite3`. `.get()` returns `unknown` — cast with `as YourType`
 - Python 3.10, Windows, GTX 980 4GB VRAM
 - Ollama: `qwen2:7b`, `gemma3:12b`
 - Company: AWS, InfluxDB, MySQL/SQL Server
+- OpenAI account used selectively

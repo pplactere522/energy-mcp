@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
-import type { User, MeterInfo, DigestSubscription } from './utilities/db_utils';
+import type { User, MeterInfo, DigestSubscription, Alert, ScheduledReport } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -140,6 +140,7 @@ export function initDB() {
     console.log('Initializing database');
     initUsersTable();
     initDigestTable();
+    initAlertTables();
 }
 
 function initUsersTable() {
@@ -154,6 +155,48 @@ function initUsersTable() {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
     `);
+}
+
+function initDigestTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS digest_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uid TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL,
+      frequency TEXT NOT NULL DEFAULT 'weekly',
+      day_of_week INTEGER DEFAULT 1,
+      send_time TEXT NOT NULL DEFAULT '08:00',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+}
+
+function initAlertTables() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            alert_type TEXT NOT NULL,
+            threshold REAL,
+            email TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS scheduled_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL,
+            report_type TEXT NOT NULL,
+            frequency TEXT NOT NULL DEFAULT 'weekly',
+            day_of_week INTEGER DEFAULT 1,
+            send_time TEXT NOT NULL DEFAULT '08:00',
+            email TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+    `);    
 }
 
 export function getUserByUsername(username: string) : User | undefined {
@@ -303,21 +346,6 @@ export function getDeviceWattReadings(uid: string): {
         }[];
 }
 
-function initDigestTable() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS digest_subscriptions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      uid TEXT NOT NULL UNIQUE,
-      email TEXT NOT NULL,
-      frequency TEXT NOT NULL DEFAULT 'weekly',
-      day_of_week INTEGER DEFAULT 1,
-      send_time TEXT NOT NULL DEFAULT '08:00',
-      active INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    )
-  `);
-}
-
 export function getDigestSubscription(uid: string): DigestSubscription | undefined {
   return db.prepare('SELECT * FROM digest_subscriptions WHERE uid = ?')
     .get(uid) as DigestSubscription | undefined;
@@ -349,4 +377,55 @@ export function upsertDigestSubscription(
 
 export function deleteDigestSubscription(uid: string): void {
     db.prepare('DELETE FROM digest_subscriptions WHERE uid = ?').run(uid);
+}
+
+export function getAlerts(uid: string): Alert[] {
+    return db.prepare('SELECT * FROM alerts WHERE uid = ? AND active = 1').all(uid) as Alert[];
+}
+
+export function getAllActiveAlerts(): Alert[] {
+    return db.prepare('SELECT * FROM alerts WHERE active = 1').all() as Alert[];
+}
+
+export function createAlert(
+    uid: string,
+    deviceIds: string[], 
+    alert_type: string,
+    threshold: number | null,
+    email: string
+): void {
+    db.prepare(`
+        INSERT INTO alerts (uid, device_id, alert_type, threshold, email)
+        VALUES (?, ?, ?, ?, ?)
+    `).run(uid, deviceIds.join(','), alert_type, threshold, email);
+}
+
+export function deleteAlert(uid: string, id: number): void {
+    db.prepare('UPDATE alerts SET active = 0 WHERE uid = ? AND id = ?').run(uid, id);
+}
+
+export function getScheduledReports(uid: string): ScheduledReport[] {
+    return db.prepare('SELECT * FROM scheduled_reports WHERE uid = ? AND active = 1').all(uid) as ScheduledReport[];
+}
+
+export function getAllActiveScheduledReports(): ScheduledReport[] {
+  return db.prepare('SELECT * FROM scheduled_reports WHERE active = 1').all() as ScheduledReport[];
+}
+
+export function createScheduledReport(
+  uid: string,
+  reportType: string,
+  frequency: 'daily' | 'weekly',
+  dayOfWeek: number,
+  sendTime: string,
+  email: string    
+): void {
+    db.prepare(`
+        INSERT INTO scheduled_reports (uid, report_type, frequency, day_of_week, send_time, email)
+        VALUES (?, ?, ?, ?, ?, ?)
+    `).run(uid, reportType, frequency, dayOfWeek, sendTime, email);
+}
+
+export function deleteScheduledReport(uid: string, id: number): void {
+    db.prepare('UPDATE scheduled_reports SET active = 0 WHERE uid = ? AND id = ?').run(uid, id);
 }

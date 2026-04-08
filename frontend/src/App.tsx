@@ -6,6 +6,12 @@ import Facility from './components/Facility';
 import Device from './components/Device';
 import Chat from './components/Chat';
 import ChatHistory from './components/ChatHistory';
+import EmailHistory from './components/EmailHistory';
+import Billing from './components/Billing';
+import Report from './components/Report';
+import BillingReports from './components/BillingReports';
+import CSuiteReports from './components/CSuiteReports';
+import Scheduler from './components/Scheduler';
 import Layout from './components/Layout';
 import Settings from './components/Settings';
 import Compare from './components/Compare';
@@ -82,6 +88,33 @@ export default function App() {
                     />  
 
                     <Route
+                        path="/emailhistory"
+                        element={
+                            <ProtectedRoute>
+                                <EmailHistory />
+                            </ProtectedRoute>
+                        }
+                    />                      
+
+                    <Route
+                        path="/billing"
+                        element={
+                            <ProtectedRoute>
+                                <Billing />
+                            </ProtectedRoute>
+                        }
+                    />                      
+
+                    <Route
+                        path="/scheduler"
+                        element={
+                            <ProtectedRoute>
+                                <Scheduler />
+                            </ProtectedRoute>
+                        }
+                    />   
+
+                    <Route
                         path="/settings"
                         element={
                             <ProtectedRoute>
@@ -115,7 +148,34 @@ export default function App() {
                                 <EnergyCost />
                             </ProtectedRoute>
                         }
-                    />                          
+                    />        
+
+                    <Route 
+                        path="/report"
+                        element={
+                            <ProtectedRoute>
+                                <Report />
+                            </ProtectedRoute>
+                        }
+                    />        
+
+                    <Route 
+                        path="/reports/csuite"
+                        element={
+                            <ProtectedRoute>
+                                <CSuiteReports />
+                            </ProtectedRoute>
+                        }
+                    />                                                
+
+                    <Route 
+                        path="/reports/billing"
+                        element={
+                            <ProtectedRoute>
+                                <BillingReports />
+                            </ProtectedRoute>
+                        }
+                    />                                              
 
                     <Route path="/" element={<Navigate to="/login" replace />} />
                 </Routes>
