@@ -13,8 +13,12 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getDeviceHealthData, getDeviceWattReadings, getDigestSubscription,
     upsertDigestSubscription, deleteDigestSubscription,
     getAlerts, createAlert, deleteAlert,
-    getScheduledReports, createScheduledReport, deleteScheduledReport } from './db.js';
+    getScheduledReports, createScheduledReport, deleteScheduledReport,
+    getRolePermissions, getAllRoles, updateUserRole,
+    getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog } from './db.js';
+import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
+import { requirePermission } from './middleware/authorize.js';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { Scheduler } from './scheduler.js';
@@ -113,17 +117,18 @@ app.post('/auth/login', async (request, reply) => {
     console.log('user found:', user);
     console.log('password_hash:', user?.password_hash);    
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });
+    if (user.active === 0) return reply.status(403).send({ error: 'Account is deactivated' });
 
     const valid = await bcrypt.compare(password, user.password_hash);
     console.log('valid:', valid);
     if (!valid) return reply.status(401).send({ error: 'Invalid credentials' });
 
     const token = app.jwt.sign(
-        { uid: user.uid, username: user.username, role: user.role },
+        { uid: user.uid, username: user.username, role: user.role, permissions: getRolePermissions(user.role) },
         { expiresIn: '24h' }
     );
 
-    return reply.send({ token, username: user.username, uid: user.uid, role: user.role });
+    return reply.send({ token, username: user.username, uid: user.uid, role: user.role, permissions: getRolePermissions(user.role) });
 });
 
 // GET /auth/me
@@ -139,13 +144,13 @@ app.get('/auth/me', { preHandler: authenticate }, async (request, reply) => {
 });
 
 // POSE /auth/register
-app.post('/auth/register', async (request, reply) => {
+app.post('/auth/register', { preHandler: [authenticate, requirePermission('manage:users')] }, async (request, reply) => {
     const { username, email, password, confirmPassword, role } = request.body as {
         username: string;
         email: string;
         password: string;
         confirmPassword: string;
-        role: 'admin' | 'customer';
+        role: UserRole;
     };
 
     if (!username || !email || !password || !confirmPassword) {
@@ -166,13 +171,14 @@ app.post('/auth/register', async (request, reply) => {
 
     const passwordHash = await bcrypt.hash(password, 10);
     const uid = randomUUID();
-    createUser(uid, username, email, passwordHash, role ?? 'customer');
+    // Public registration always creates viewer — role can only be changed by super_admin
+    createUser(uid, username, email, passwordHash, 'viewer');
 
     return reply.status(201).send({ message: 'User created successfully' });
 });
 
 // GET /devices
-app.get('/devices', { preHandler: authenticate }, async (request, reply) => {
+app.get('/devices', { preHandler: [authenticate, requirePermission('read:devices')] }, async (request, reply) => {
     const user = request.user as { username: string; uid: string };
     const devices = getFacilityDevices(user.uid);
 
@@ -180,19 +186,24 @@ app.get('/devices', { preHandler: authenticate }, async (request, reply) => {
 });
 
 // POST /chat  (streaming SSE)
-app.post('/chat', { preHandler: authenticate }, async (request, reply) => {
+app.post('/chat', { preHandler: [authenticate, requirePermission('run:chat')] }, async (request, reply) => {
     const user = request.user as { username: string; uid: string };
     const { message, history = [], context } = request.body as { message: string; history: any[], context: any };
 
     reply.raw.setHeader('Access-Control-Allow-Origin', '*');
-    reply.raw.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');    
+    reply.raw.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     reply.raw.setHeader('Content-Type', 'text/event-stream');
     reply.raw.setHeader('Cache-Control', 'no-cache');
     reply.raw.setHeader('X-Accel-Buffering', 'no');
     reply.raw.setHeader('Connection', 'keep-alive');
 
+    
     try {
-        for await (const chunk of client.streamChat(message, history, user.uid, context)) {
+        const jwtString = request.headers.authorization?.replace('Bearer ', '');
+        if (!jwtString) {
+            return reply.status(401).send({ error: 'Not authenticated' });
+        }
+        for await (const chunk of client.streamChat(message, history, user.uid, context, jwtString)) {
             reply.raw.write(`data: ${JSON.stringify({ chunk })}\n\n`);
         }
     } catch (err) {
@@ -258,7 +269,7 @@ app.get('/reports/:filename', async (request, reply) => {
 });
 
 // GET /facility — all devices with summary data
-app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
+app.get('/facility', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
     
     const userData = getUserById(user.uid);
@@ -291,7 +302,7 @@ app.get('/facility', { preHandler: authenticate }, async (request, reply) => {
     };
 });
 
-app.get('/facility/summary', { preHandler: authenticate }, async (request, reply) => {
+app.get('/facility/summary', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
   const user = request.user as { uid: string; username: string };
 
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
@@ -318,7 +329,7 @@ app.get('/facility/summary', { preHandler: authenticate }, async (request, reply
     return reply.send({ summary, data });
 });
 
-app.get('/facility/insights', { preHandler: authenticate }, async (request, reply) => {
+app.get('/facility/insights', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
 
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
@@ -370,7 +381,7 @@ app.get('/facility/insights', { preHandler: authenticate }, async (request, repl
     return reply.send({ insight });
 });
 
-app.get('/facility/health', { preHandler: authenticate }, async (request, reply) => {
+app.get('/facility/health', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
 
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
@@ -417,7 +428,7 @@ app.get('/facility/health', { preHandler: authenticate }, async (request, reply)
 });
 
 // GET /waveform/:id/samples - waveform samples for specific waveform index
-app.get('/waveform/:id/samples', { preHandler: authenticate }, async (request, reply) => {
+app.get('/waveform/:id/samples', { preHandler: [authenticate, requirePermission('read:devices')] }, async (request, reply) => {
     const { id } = request.params as { id: number };
     const samples = getWaveformSamples(id);
     return {
@@ -426,7 +437,7 @@ app.get('/waveform/:id/samples', { preHandler: authenticate }, async (request, r
 });
 
 // GET /device/:deviceId — detailed device page data
-app.get('/device/:deviceId', { preHandler: authenticate }, async (request, reply) => {
+app.get('/device/:deviceId', { preHandler: [authenticate, requirePermission('read:devices')] }, async (request, reply) => {
     const user     = request.user as { uid: string };
     const { deviceId } = request.params as { deviceId: string };
 
@@ -450,7 +461,7 @@ app.get('/device/:deviceId', { preHandler: authenticate }, async (request, reply
 });
 
 // GET /device/:deviceId/readings?field=readings.voltage.an&hours=24
-app.get('/device/:deviceId/readings', { preHandler: authenticate }, async (request, reply) => {
+app.get('/device/:deviceId/readings', { preHandler: [authenticate, requirePermission('read:devices')] }, async (request, reply) => {
     const user     = request.user as { uid: string };
     const { deviceId } = request.params as { deviceId: string };
     const { field, hours } = request.query as { field: string; hours?: string };
@@ -461,7 +472,7 @@ app.get('/device/:deviceId/readings', { preHandler: authenticate }, async (reque
     return { field, device_id: deviceId, readings };
 });
 
-app.get('/compare', { preHandler: authenticate }, async (request, reply) => {
+app.get('/compare', { preHandler: [authenticate, requirePermission('read:devices')] }, async (request, reply) => {
     const user = (request as any).user;
     const { devices, field, hours } = request.query as {
         devices: string;
@@ -503,7 +514,7 @@ app.get('/compare', { preHandler: authenticate }, async (request, reply) => {
     return reply.send({ field, hours: hoursNum, nameMap, data: grouped });
 });
 
-app.get('/energy/cost', { preHandler: authenticate }, async (request, reply) => {
+app.get('/energy/cost', { preHandler: [authenticate, requirePermission('read:billing')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
 
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
@@ -578,7 +589,7 @@ app.get('/energy/cost', { preHandler: authenticate }, async (request, reply) => 
     });
 });
 
-app.post('/digest/subscribe', { preHandler: authenticate }, async (request, reply) => {
+app.post('/digest/subscribe', { preHandler: [authenticate, requirePermission('manage:digest')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
 
@@ -601,7 +612,7 @@ app.post('/digest/subscribe', { preHandler: authenticate }, async (request, repl
 });
 
 
-app.get('/digest/subscription', { preHandler: authenticate }, async (request, reply) => {
+app.get('/digest/subscription', { preHandler: [authenticate, requirePermission('read:digest')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
 
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
@@ -610,7 +621,7 @@ app.get('/digest/subscription', { preHandler: authenticate }, async (request, re
     return reply.send({ subscription: sub ?? null });
 });
 
-app.delete('/digest/unsubscribe', { preHandler: authenticate }, async (request, reply) => {
+app.delete('/digest/unsubscribe', { preHandler: [authenticate, requirePermission('manage:digest')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
 
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
@@ -620,14 +631,14 @@ app.delete('/digest/unsubscribe', { preHandler: authenticate }, async (request, 
 });
 
 // Alerts
-app.get('/alerts', { preHandler: authenticate }, async (request, reply) => {
+app.get('/alerts', { preHandler: [authenticate, requirePermission('read:alerts')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
     
     return reply.send({ alerts: getAlerts(user.uid) });
 });
 
-app.post('/alerts', { preHandler: authenticate }, async (request, reply) => {
+app.post('/alerts', { preHandler: [authenticate, requirePermission('create:alerts')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
     
@@ -646,7 +657,7 @@ app.post('/alerts', { preHandler: authenticate }, async (request, reply) => {
     return reply.status(201).send({ message: 'Alert created' });    
 });
 
-app.delete('/alerts/:id', { preHandler: authenticate }, async (request, reply) => {
+app.delete('/alerts/:id', { preHandler: [authenticate, requirePermission('delete:alerts')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
     
@@ -656,12 +667,12 @@ app.delete('/alerts/:id', { preHandler: authenticate }, async (request, reply) =
 });
 
 // Scheduled Reports
-app.get('/scheduled-reports', { preHandler: authenticate }, async (request, reply) => {
+app.get('/scheduled-reports', { preHandler: [authenticate, requirePermission('read:scheduler')] }, async (request, reply) => {
     const user = request.user as { uid: string };
     return reply.send({ reports: getScheduledReports(user.uid) });
 });
 
-app.post('/scheduled-reports', { preHandler: authenticate }, async (request, reply) => {
+app.post('/scheduled-reports', { preHandler: [authenticate, requirePermission('create:scheduler')] }, async (request, reply) => {
     const user = request.user as { uid: string };
     const { report_type, frequency, day_of_week, send_time, email } = request.body as {
         report_type: string;
@@ -679,11 +690,94 @@ app.post('/scheduled-reports', { preHandler: authenticate }, async (request, rep
     return reply.status(201).send({ message: 'Scheduled report created' });
 });
 
-app.delete('/scheduled-reports/:id', { preHandler: authenticate }, async (request, reply) => {
+app.delete('/scheduled-reports/:id', { preHandler: [authenticate, requirePermission('delete:scheduler')] }, async (request, reply) => {
     const user = request.user as { uid: string };
     const { id } = request.params as { id: string };
     deleteScheduledReport(user.uid, parseInt(id));
     return reply.send({ message: 'Scheduled report deleted' });
+});
+
+// ─────────────────────────────────────────────
+// Admin — user management (manage:users only)
+// ─────────────────────────────────────────────
+
+// GET /admin/users
+app.get('/admin/users', { preHandler: [authenticate, requirePermission('manage:users')] }, async (request, reply) => {
+    return reply.send({ users: getAllUsers() });
+});
+
+// GET /admin/roles
+app.get('/admin/roles', { preHandler: [authenticate, requirePermission('manage:users')] }, async (request, reply) => {
+    return reply.send({ roles: getAllRoles() });
+});
+
+// POST /admin/users  — create a user with a specific role
+app.post('/admin/users', { preHandler: [authenticate, requirePermission('manage:users')] }, async (request, reply) => {
+    const actor = request.user as { uid: string };
+    const { username, email, password, role } = request.body as {
+        username: string;
+        email: string;
+        password: string;
+        role: UserRole;
+    };
+
+    if (!username || !email || !password || !role) {
+        return reply.status(400).send({ error: 'username, email, password and role are required' });
+    }
+    if (getUserByUsername(username)) {
+        return reply.status(409).send({ error: 'Username already taken' });
+    }
+    if (getUserByEmail(email)) {
+        return reply.status(409).send({ error: 'Email already registered' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const uid = randomUUID();
+    createUser(uid, username, email, passwordHash, role);
+    appendAuditLog(actor.uid, uid, 'create_user', `role=${role}`);
+    return reply.status(201).send({ message: 'User created', uid });
+});
+
+// PUT /admin/users/:uid/role
+app.put('/admin/users/:uid/role', { preHandler: [authenticate, requirePermission('manage:users')] }, async (request, reply) => {
+    const actor = request.user as { uid: string };
+    const { uid } = request.params as { uid: string };
+    const { role } = request.body as { role: UserRole };
+
+    const validRoles: UserRole[] = ['super_admin', 'operations_admin', 'analyst', 'viewer'];
+    if (!validRoles.includes(role)) {
+        return reply.status(400).send({ error: 'Invalid role' });
+    }
+
+    // Prevent demoting the last active super_admin
+    const target = getUserById(uid);
+    if (!target) return reply.status(404).send({ error: 'User not found' });
+    if (target.role === 'super_admin' && role !== 'super_admin' && countSuperAdmins() <= 1) {
+        return reply.status(409).send({ error: 'Cannot demote the last super_admin' });
+    }
+
+    updateUserRole(uid, role);
+    appendAuditLog(actor.uid, uid, 'change_role', `role=${role}`);
+    return reply.send({ message: 'Role updated' });
+});
+
+// PUT /admin/users/:uid/status
+app.put('/admin/users/:uid/status', { preHandler: [authenticate, requirePermission('manage:users')] }, async (request, reply) => {
+    const actor = request.user as { uid: string };
+    const { uid } = request.params as { uid: string };
+    const { active } = request.body as { active: boolean };
+
+    const target = getUserById(uid);
+    if (!target) return reply.status(404).send({ error: 'User not found' });
+
+    // Prevent deactivating the last active super_admin
+    if (target.role === 'super_admin' && !active && countSuperAdmins() <= 1) {
+        return reply.status(409).send({ error: 'Cannot deactivate the last super_admin' });
+    }
+
+    setUserStatus(uid, active ? 1 : 0);
+    appendAuditLog(actor.uid, uid, active ? 'activate_user' : 'deactivate_user');
+    return reply.send({ message: active ? 'User activated' : 'User deactivated' });
 });
 
 // ─────────────────────────────────────────────

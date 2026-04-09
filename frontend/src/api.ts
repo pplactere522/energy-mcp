@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, ScheduledReportConfig } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, ScheduledReportConfig, AdminUser } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -40,17 +40,68 @@ export async function registerUser(
   email: string,
   password: string,
   confirmPassword: string,
-  role: 'admin' | 'customer'
 ): Promise<void> {
     const res = await fetch(`${API_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, email, password, confirmPassword, role }),
+        body: JSON.stringify({ username, email, password, confirmPassword }),
     });
     if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error ?? 'Registration failed');
     }    
+}
+
+export async function fetchAdminUsers(): Promise<{ users: AdminUser[] }> {
+    const res = await fetch(`${API_URL}/admin/users`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch users');
+    return res.json();
+}
+
+export async function fetchAdminRoles(): Promise<{ roles: { id: number; name: string }[] }> {
+    const res = await fetch(`${API_URL}/admin/roles`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch roles');
+    return res.json();
+}
+
+export async function adminCreateUser(username: string, email: string, password: string, role: string): Promise<void> {
+    const res = await fetch(`${API_URL}/admin/users`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ username, email, password, role }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Failed to create user');
+    }
+}
+
+export async function adminUpdateUserRole(uid: string, role: string): Promise<void> {
+    const res = await fetch(`${API_URL}/admin/users/${uid}/role`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ role }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Failed to update role');
+    }
+}
+
+export async function adminSetUserStatus(uid: string, active: boolean): Promise<void> {
+    const res = await fetch(`${API_URL}/admin/users/${uid}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ active }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Failed to update status');
+    }
 }    
 
 export async function* streamChat(message: string, history: any[], context: any) {

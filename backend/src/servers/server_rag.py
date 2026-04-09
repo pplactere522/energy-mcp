@@ -6,6 +6,7 @@ import json
 import os
 import logging
 from sentence_transformers import SentenceTransformer
+from auth_utils import require_permission
 
 server = Server("rag-docs")
 
@@ -29,7 +30,12 @@ async def list_tools():
 @server.call_tool()
 async def call_tool(name: str, arguments: dict):
     log_msg(f"Tool called: {name}")
-    log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")    
+    log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")
+
+    denied = require_permission(arguments, "read:docs")
+    if denied:
+        return denied
+
     if name == "search_docs":
         return process_search_docs(arguments)
 
@@ -50,9 +56,13 @@ def get_searchdocs_tool() -> types.Tool:
                 "num_results": {
                     "type": "integer",
                     "description": "Number of results to return, default 3"
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["query"]
+            "required": ["query", "_auth_token"]
         }
     )
 

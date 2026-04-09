@@ -1,11 +1,19 @@
+export type UserRole = 'super_admin' | 'operations_admin' | 'analyst' | 'viewer';
+
 export interface User {
     id: number;
     uid: string;
     username: string;
     email: string;
     password_hash: string;
-    role: 'admin' | 'customer';
+    role: UserRole;
+    active: number;
     created_at: string;
+}
+
+export interface Role {
+    id: number;
+    name: UserRole;
 }
 
 export interface MeterInfo {

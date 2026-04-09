@@ -1,47 +1,65 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { getToken, clearToken } from './api';
 
+export type UserRole = 'super_admin' | 'operations_admin' | 'analyst' | 'viewer';
+
 interface User {
     username: string;
     uid: string;
+    role: UserRole;
+    permissions: string[];
 }
 
 interface AuthContextType {
     user: User | null;
-    login: (token: string, username: string, uid: string) => void;
+    login: (token: string, username: string, uid: string, role: UserRole, permissions: string[]) => void;
     logout: () => void;
+    hasPermission: (permission: string) => boolean;
+    loading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
-    
+    const [loading, setLoading] = useState(true);
+
     useEffect(() => {
         // restore user from localStorage on page refresh
         const username = localStorage.getItem('username');
         const uid = localStorage.getItem('uid');
-        if (username && uid && getToken()) {
-            setUser({ username, uid });
+        const role = localStorage.getItem('role') as UserRole | null;
+        const permissions = JSON.parse(localStorage.getItem('permissions') ?? '[]') as string[];
+        if (username && uid && role && getToken()) {
+            setUser({ username, uid, role, permissions });
         }
+        setLoading(false);
     }, []);
 
-    function login(token: string, username: string, uid: string) {
+    function login(token: string, username: string, uid: string, role: UserRole, permissions: string[]) {
         localStorage.setItem('token', token);
         localStorage.setItem('username', username);
         localStorage.setItem('uid', uid);
-        setUser({ username, uid });
+        localStorage.setItem('role', role);
+        localStorage.setItem('permissions', JSON.stringify(permissions));
+        setUser({ username, uid, role, permissions });
     }
 
     function logout() {
         clearToken();
         localStorage.removeItem('username');
         localStorage.removeItem('uid');
+        localStorage.removeItem('role');
+        localStorage.removeItem('permissions');
         setUser(null);
     }
 
+    function hasPermission(permission: string): boolean {
+        return user?.permissions.includes(permission) ?? false;
+    }
+
     return (
-        <AuthContext.Provider value={{ user, login, logout }}>
+        <AuthContext.Provider value={{ user, login, logout, hasPermission, loading }}>
             {children}
         </AuthContext.Provider>
     );

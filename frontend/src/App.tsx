@@ -18,6 +18,8 @@ import Compare from './components/Compare';
 import Register from './components/Register';
 import Health from './components/Health';
 import EnergyCost from './components/EnergyCost';
+import RequirePermission from './components/RequirePermission';
+import AdminUsers from './components/AdminUsers';
 import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
@@ -73,7 +75,9 @@ export default function App() {
                         path="/chat"
                         element={
                             <ProtectedRoute>
-                                <Chat />
+                                <RequirePermission permission="run:chat">
+                                    <Chat />
+                                </RequirePermission>
                             </ProtectedRoute>
                         }
                     />          
@@ -100,7 +104,9 @@ export default function App() {
                         path="/billing"
                         element={
                             <ProtectedRoute>
-                                <Billing />
+                                <RequirePermission permission="read:billing">
+                                    <Billing />
+                                </RequirePermission>
                             </ProtectedRoute>
                         }
                     />                      
@@ -109,7 +115,9 @@ export default function App() {
                         path="/scheduler"
                         element={
                             <ProtectedRoute>
-                                <Scheduler />
+                                <RequirePermission permission="read:scheduler">
+                                    <Scheduler />
+                                </RequirePermission>
                             </ProtectedRoute>
                         }
                     />   
@@ -145,7 +153,9 @@ export default function App() {
                         path="/energycost"
                         element={
                             <ProtectedRoute>
-                                <EnergyCost />
+                                <RequirePermission permission="read:billing">
+                                    <EnergyCost />
+                                </RequirePermission>
                             </ProtectedRoute>
                         }
                     />        
@@ -154,7 +164,9 @@ export default function App() {
                         path="/report"
                         element={
                             <ProtectedRoute>
-                                <Report />
+                                <RequirePermission permission="run:reports">
+                                    <Report />
+                                </RequirePermission>
                             </ProtectedRoute>
                         }
                     />        
@@ -163,7 +175,9 @@ export default function App() {
                         path="/reports/csuite"
                         element={
                             <ProtectedRoute>
-                                <CSuiteReports />
+                                <RequirePermission permission="run:reports">
+                                    <CSuiteReports />
+                                </RequirePermission>
                             </ProtectedRoute>
                         }
                     />                                                
@@ -172,10 +186,23 @@ export default function App() {
                         path="/reports/billing"
                         element={
                             <ProtectedRoute>
-                                <BillingReports />
+                                <RequirePermission permission="read:billing">
+                                    <BillingReports />
+                                </RequirePermission>
                             </ProtectedRoute>
                         }
-                    />                                              
+                    />
+
+                    <Route
+                        path="/admin/users"
+                        element={
+                            <ProtectedRoute>
+                                <RequirePermission permission="manage:users">
+                                    <AdminUsers />
+                                </RequirePermission>
+                            </ProtectedRoute>
+                        }
+                    />
 
                     <Route path="/" element={<Navigate to="/login" replace />} />
                 </Routes>

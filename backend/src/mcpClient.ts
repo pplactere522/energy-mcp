@@ -154,7 +154,7 @@ export class EnergyMCPClient {
         this.allTools.forEach(t => chatLogger.debug(`  Tool registered: ${t.function.name}`));        
     }
 
-    async *streamChat(message: string, history: any[], uid: string, context: any): AsyncGenerator<string> {
+    async *streamChat(message: string, history: any[], uid: string, context: any, jwt: string): AsyncGenerator<string> {
         this.pendingChart = null;  // ← reset at start of every new request
 
         chatLogger.debug(`${'='.repeat(60)}`);
@@ -190,10 +190,12 @@ export class EnergyMCPClient {
                 toolCallCount++;
                 const toolName = toolCall.function.name;
                 const toolArgs = JSON.parse(toolCall.function.arguments);
-
-                consoleLogger.info(`[tool] ${toolName} → ${JSON.stringify(toolArgs)}`);
+                toolArgs._auth_token = jwt; // inject JWT into tool arguments for authentication/authorization
+                const { _auth_token, ...safeArgs } = toolArgs
+                const safestr = `${JSON.stringify(safeArgs, null, 2)}${_auth_token ? ' [REDACTED _auth_token]' : ''}`;                
+                consoleLogger.info(`[tool] ${toolName} → ${safestr}`);
                 chatLogger.debug(`Tool call #${toolCallCount}: ${toolName}`);
-                chatLogger.debug(`Tool args: ${JSON.stringify(toolArgs, null, 2)}`);
+                chatLogger.debug(`Tool args: ${safestr}`);
 
                 yield `🔧 Calling ${toolName}...`;
 

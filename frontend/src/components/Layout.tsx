@@ -11,13 +11,24 @@ interface LayoutProps {
 
 export default function Layout({ children }: LayoutProps): JSX.Element {
     const navigate = useNavigate();
-    const { user }  = useAuth();
-    // const chatHistory = useChatHistory();
+    const { user, hasPermission } = useAuth();
 
     function handleLogout() {
         clearToken();
         navigate('/login');
     }
+
+    const canChat       = hasPermission('run:chat');
+    const canBilling    = hasPermission('read:billing');
+    const canReports    = hasPermission('run:reports');
+    const canScheduler  = hasPermission('read:scheduler');
+
+    // Build reports items only for permitted sub-sections
+    const reportItems = [
+        ...(canReports  ? [{ to: '/report',          label: 'Report',   icon: '📄' }] : []),
+        ...(canReports  ? [{ to: '/reports/csuite',  label: 'C-Suite',  icon: '🏨' }] : []),
+        ...(canBilling  ? [{ to: '/reports/billing', label: 'Billing',  icon: '💲' }] : []),
+    ];
 
     return (
         <div className="flex h-screen bg-gray-950 overflow-hidden">
@@ -35,24 +46,19 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
                     <SidebarNavLink to="/facility" label="🏭 Facility" />
                     <SidebarNavLink to="/compare" label="⚖️ Compare" />
                     <SidebarNavLink to="/health" label="❤️ Health" />
-                    <SidebarNavLink to="/energycost" label="💰 Energy Cost" />
-                    {/* <SidebarNavLink to="/reports" label="📊 Reports" /> */}
+                    {canBilling   && <SidebarNavLink to="/energycost" label="💰 Energy Cost" />}
+                    {canScheduler && <SidebarNavLink to="/scheduler"  label="📅 Scheduler" />}
+                    {canBilling   && <SidebarNavLink to="/billing"    label="💸 Billing" />}
 
-                    <SidebarNavLink to="/scheduler" label="📅 Scheduler" />
-                    <SidebarNavLink to="/billing" label="💸 Billing" />
-
-
-                    <SizebarNavGroup label="Reports" icon="📊">
-                        {[
-                            { to: '/report', label: 'Report', icon: '📄' },
-                            { to: '/reports/csuite', label: 'C-Suite', icon: '🏨' },
-                            { to: '/reports/billing', label: 'Billing', icon: '💲' },
-                        ]}
-                    </SizebarNavGroup>
+                    {reportItems.length > 0 && (
+                        <SizebarNavGroup label="Reports" icon="📊">
+                            {reportItems}
+                        </SizebarNavGroup>
+                    )}
 
                     <SizebarNavGroup label="History" icon="📜">
                         {[
-                            { to: '/chathistory', label: 'Chat History', icon: '📄' },
+                            { to: '/chathistory',  label: 'Chat History',  icon: '📄' },
                             { to: '/emailhistory', label: 'Email History', icon: '📧' },
                         ]}
                     </SizebarNavGroup>                    
@@ -60,27 +66,14 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
 
                 {/* Chat history */}
                 <div className="flex-1 overflow-y-auto p-3">
-                    {/* <SidebarNavLink to="/chathistory" label="📜 Chat History" />
-
-                    
-                    <div className="space-y-1">
-                        {chatHistory.slice(0, 5).map(session => (
-                        <button
-                            key={session.id}
-                            className="w-full text-left px-3 py-2 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
-                        >
-                            <div className="truncate">{session.title}</div>
-                            <div className="text-xs text-gray-600 mt-0.5">{session.date}</div>
-                        </button>
-                        ))}
-                    </div> */}
                 </div>
 
                 {/* Bottom - settings + logout */}
                 <div className="p-3 border-t border-gray-800 space-y-1">
-                    <SidebarNavLink to="/chat" label="💬 Chat" />
+                    {canChat && <SidebarNavLink to="/chat" label="💬 Chat" />}
 
                     <SidebarNavLink to="/settings" label="⚙️ Settings" />
+                    {hasPermission('manage:users') && <SidebarNavLink to="/admin/users" label="👥 Users" />}
                     <button
                         onClick={handleLogout}
                         className="w-full flex items-center gap-2 px-3 h-12 rounded-lg text-sm text-gray-400 hover:text-red-400 hover:bg-gray-800 transition-colors"

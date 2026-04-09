@@ -9,12 +9,11 @@ export default function Register() {
     email: '',
     password: '',
     confirmPassword: '',
-    role: 'customer' as 'admin' | 'customer',
   });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  function handleChange(e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
+  function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   }
 
@@ -28,7 +27,6 @@ export default function Register() {
         form.email,
         form.password,
         form.confirmPassword,
-        form.role
       );
       navigate('/login', { state: { registered: true } });
     } catch (err: any) {
@@ -88,19 +86,6 @@ export default function Register() {
               onChange={handleChange}
               className="w-full bg-gray-700 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-          </div>
-
-          <div>
-            <label className="block text-xs text-gray-400 mb-1">Role</label>
-            <select
-              name="role"
-              value={form.role}
-              onChange={handleChange}
-              className="w-full bg-gray-700 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="customer">Customer</option>
-              <option value="admin">Admin</option>
-            </select>
           </div>
 
           {error && <p className="text-red-400 text-sm">{error}</p>}

@@ -59,3 +59,13 @@ export interface ScheduledReportConfig {
   send_time: string;
   email: string;
 }
+
+export interface AdminUser {
+    id: number;
+    uid: string;
+    username: string;
+    email: string;
+    role: string;
+    active: number;
+    created_at: string;
+}

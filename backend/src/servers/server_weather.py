@@ -1,4 +1,6 @@
 from mcp.server.fastmcp import FastMCP
+from auth_utils import require_permission
+import os
 
 #mcp dev server.py 
 # Create an MCP server
@@ -6,8 +8,11 @@ mcp = FastMCP("Weather Service")
 
 # Tool implementation
 @mcp.tool()
-def get_weather(location: str) -> str:
+def get_weather(location: str, _auth_token: str = "") -> str:
     """Get the current weather for a specified location."""
+    denied = require_permission({"_auth_token": _auth_token}, "read:weather")
+    if denied:
+        return denied[0].text
     return f"Weather in {location}: Sunny, 72°F"
 
 # Resource implementation

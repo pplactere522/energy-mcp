@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
-import type { User, MeterInfo, DigestSubscription, Alert, ScheduledReport } from './utilities/db_utils';
+import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -141,6 +141,133 @@ export function initDB() {
     initUsersTable();
     initDigestTable();
     initAlertTables();
+    initRBAC();
+    initAuditLog();
+}
+
+// ─────────────────────────────────────────────
+// RBAC — roles, permissions, role_permissions
+// ─────────────────────────────────────────────
+const permissionsCache = new Map<string, string[]>();
+
+function initRBAC() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS roles (
+            id   INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE
+        );
+
+        CREATE TABLE IF NOT EXISTS permissions (
+            id   INTEGER PRIMARY KEY AUTOINCREMENT,
+            key  TEXT NOT NULL UNIQUE
+        );
+
+        CREATE TABLE IF NOT EXISTS role_permissions (
+            role_id       INTEGER NOT NULL REFERENCES roles(id),
+            permission_id INTEGER NOT NULL REFERENCES permissions(id),
+            PRIMARY KEY (role_id, permission_id)
+        );
+    `);
+
+    const allPerms = [
+        'read:devices', 'read:facility', 'run:chat', 'read:reports', 'run:reports',
+        'read:billing', 'read:scheduler', 'create:scheduler', 'delete:scheduler',
+        'read:alerts', 'create:alerts', 'delete:alerts', 'manage:digest', 'read:digest',
+        'read:docs', 'read:weather', 'manage:users', 'manage:system',
+    ];
+
+    const rolePerms: Record<string, string[]> = {
+        super_admin: allPerms,
+        operations_admin: [
+            'read:devices', 'read:facility', 'run:chat', 'read:reports', 'run:reports',
+            'read:billing', 'read:scheduler', 'create:scheduler', 'delete:scheduler',
+            'read:alerts', 'create:alerts', 'delete:alerts', 'manage:digest', 'read:digest',
+            'read:docs', 'read:weather',
+        ],
+        analyst: [
+            'read:devices', 'read:facility', 'run:chat', 'read:reports', 'run:reports',
+            'read:billing', 'read:scheduler', 'read:alerts', 'read:digest',
+            'read:docs', 'read:weather',
+        ],
+        viewer: ['read:devices', 'read:facility', 'read:docs', 'read:weather'],
+    };
+
+    const insertRole = db.prepare('INSERT OR IGNORE INTO roles (name) VALUES (?)');
+    const insertPerm = db.prepare('INSERT OR IGNORE INTO permissions (key) VALUES (?)');
+    const insertRolePerm = db.prepare(`
+        INSERT OR IGNORE INTO role_permissions (role_id, permission_id)
+        SELECT r.id, p.id FROM roles r, permissions p
+        WHERE r.name = ? AND p.key = ?
+    `);
+
+    for (const role of Object.keys(rolePerms)) insertRole.run(role);
+    for (const perm of allPerms) insertPerm.run(perm);
+    for (const [role, perms] of Object.entries(rolePerms)) {
+        for (const perm of perms) insertRolePerm.run(role, perm);
+    }
+
+    // Migrate existing users from old roles to super_admin
+    db.exec(`UPDATE users SET role = 'super_admin' WHERE role IN ('admin', 'customer')`);
+}
+
+function initAuditLog() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            actor_uid  TEXT NOT NULL,
+            target_uid TEXT NOT NULL,
+            action     TEXT NOT NULL,
+            detail     TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+    `);
+}
+
+export function getRolePermissions(roleName: string): string[] {
+    if (permissionsCache.has(roleName)) return permissionsCache.get(roleName)!;
+    const rows = db.prepare(`
+        SELECT p.key FROM permissions p
+        JOIN role_permissions rp ON p.id = rp.permission_id
+        JOIN roles r ON r.id = rp.role_id
+        WHERE r.name = ?
+    `).all(roleName) as { key: string }[];
+    const perms = rows.map(r => r.key);
+    permissionsCache.set(roleName, perms);
+    return perms;
+}
+
+export function getAllRoles(): Role[] {
+    return db.prepare('SELECT id, name FROM roles ORDER BY id').all() as Role[];
+}
+
+export function updateUserRole(uid: string, role: UserRole): void {
+    permissionsCache.clear(); // invalidate so next request re-resolves
+    db.prepare('UPDATE users SET role = ? WHERE uid = ?').run(role, uid);
+}
+
+export function getAllUsers(): Omit<User, 'password_hash'>[] {
+    return db.prepare(`
+        SELECT id, uid, username, email, role, active, created_at
+        FROM users
+        ORDER BY created_at DESC
+    `).all() as Omit<User, 'password_hash'>[];
+}
+
+export function setUserStatus(uid: string, active: 0 | 1): void {
+    db.prepare('UPDATE users SET active = ? WHERE uid = ?').run(active, uid);
+}
+
+export function countSuperAdmins(): number {
+    const row = db.prepare(
+        `SELECT COUNT(*) as cnt FROM users WHERE role = 'super_admin' AND active = 1`
+    ).get() as { cnt: number };
+    return row.cnt;
+}
+
+export function appendAuditLog(actorUid: string, targetUid: string, action: string, detail?: string): void {
+    db.prepare(
+        `INSERT INTO audit_log (actor_uid, target_uid, action, detail) VALUES (?, ?, ?, ?)`
+    ).run(actorUid, targetUid, action, detail ?? null);
 }
 
 function initUsersTable() {
@@ -151,10 +278,16 @@ function initUsersTable() {
         username TEXT NOT NULL UNIQUE,
         email TEXT NOT NULL UNIQUE,
         password_hash TEXT NOT NULL,
-        role TEXT NOT NULL DEFAULT 'customer',
+        role TEXT NOT NULL DEFAULT 'viewer',
+        active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
     `);
+    // idempotent — add active column to existing DBs that predate this migration
+    const cols = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[]).map(c => c.name);
+    if (!cols.includes('active')) {
+        db.exec(`ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1`);
+    }
 }
 
 function initDigestTable() {
@@ -216,7 +349,7 @@ export function createUser(
     username: string,
     email: string,
     passwordHash: string,
-    role: 'admin' | 'customer' = 'customer'
+    role: UserRole = 'viewer'
 ): void {
     db.prepare(`
         INSERT INTO users (uid, username, email, password_hash, role)

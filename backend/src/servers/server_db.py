@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 import os
 import csv
 import matplotlib
+from auth_utils import require_permission
 matplotlib.use("Agg")    
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates       
@@ -81,7 +82,13 @@ async def list_tools():
 async def call_tool(name: str, arguments: dict):
 
     log_msg(f"Tool called: {name}")
-    log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")    
+    log_msg(f"Arguments: {json.dumps(arguments, indent=2)}")
+
+    # tools that generate reports require run:reports; all others require read:devices
+    required_perm = "run:reports" if name == "generate_report" else "read:devices"
+    denied = require_permission(arguments, required_perm)
+    if denied:
+        return denied
 
     if name == "query_readings":
         return process_query_readings(arguments)
@@ -171,12 +178,16 @@ def get_query_readings_tool() -> types.Tool:
                 "aggregation": {
                     "type": "string",
                     "description": "How to summarize: max, min, avg, or sum. Defaults to max."
-                }                                                            
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                                                        
             },
             # required lists the parameters the model MUST always provide.
             # optional parameters (date_from, date_to, aggregation, measurement)
             # are handled with defaults in call_tool() below.
-            "required": ["uid", "field"]
+            "required": ["uid", "field", "_auth_token"]
         }
     )
 
@@ -192,9 +203,13 @@ def get_available_fields_tool() -> types.Tool:
                 "uid": {
                     "type": "string",
                     "description": "The customer UID"
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["uid"]
+            "required": ["uid", "_auth_token"]
         }
     )
 
@@ -210,9 +225,13 @@ def get_devices() -> types.Tool:
                 "uid": {
                     "type": "string",
                     "description": "The customer UID"
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["uid"]
+            "required": ["uid", "_auth_token"]
         }
     )
 
@@ -249,9 +268,13 @@ def get_comparedevices_tool() -> types.Tool:
                 "date_to": {
                     "type": "string",
                     "description": "End date YYYY-MM-DD for absolute date ranges."
-                }                
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                            
             },
-            "required": ["uid", "device_ids", "field"]
+            "required": ["uid", "device_ids", "field", "_auth_token"]
         }
     )
 
@@ -290,9 +313,13 @@ def get_readings_chart_tool() -> types.Tool:
                 "date_to": {
                     "type": "string",
                     "description": "End date in YYYY-MM-DD or YYYY-MM-DD HH:MM:SS format"
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
                 }
             },
-            "required": ["uid", "field"]
+            "required": ["uid", "field", "_auth_token"]
         }
     )
 
@@ -338,9 +365,13 @@ def get_trigger_events_tool() -> types.Tool:
                 "rms_max": {
                     "type": "number",
                     "description": "Filter events where any voltage channel RMS is above this value in volts. Use for swell/overvoltage queries."
-                }                    
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }
             },
-            "required": ["uid"]
+            "required": ["uid", "_auth_token"]
         }
     )
 
@@ -357,9 +388,13 @@ def get_plot_waveform_tool() -> types.Tool:
                 "event_id": {
                     "type": "integer",
                     "description": "Waveform event ID from get_trigger_events"
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["event_id"]
+            "required": ["event_id", "_auth_token"]
         }
     )
 
@@ -380,9 +415,13 @@ def get_analyze_harm_tool() -> types.Tool:
                 "channel": {
                     "type": "string",
                     "description": "Channel to analyze: van, vbn, vcn, ia, ib, or ic"
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["event_id", "channel"]
+            "required": ["event_id", "channel", "_auth_token"]
         }
     )
     
@@ -419,9 +458,13 @@ def get_pqevents_tool() -> types.Tool:
                 "limit": {
                     "type": "integer",
                     "description": "Maximum number of events to return. Default 20."
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["uid"]
+            "required": ["uid", "_auth_token"]
         }
     )
 
@@ -442,9 +485,13 @@ def get_compare_pqevents_tool() -> types.Tool:
                 "event_id_2": {
                     "type": "integer",
                     "description": "Second PQ event ID"
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["event_id_1", "event_id_2"]
+            "required": ["event_id_1", "event_id_2", "_auth_token"]
         }
     )        
 
@@ -474,9 +521,13 @@ def get_detect_anomonly_tool() -> types.Tool:
                 "date_to": {
                     "type": "string",
                     "description": "End date YYYY-MM-DD. Defaults to today."
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["uid"]
+            "required": ["uid", "_auth_token"]
         }
     )
 
@@ -505,9 +556,13 @@ def get_reportgen_tool() -> types.Tool:
                 "date_to": {
                     "type": "string",
                     "description": "End date YYYY-MM-DD"
-                }
+                },
+                "_auth_token": {
+                    "type": "string",
+                    "description": "JWT for authentication/authorization"
+                }                    
             },
-            "required": ["uid", "date_from", "date_to"]
+            "required": ["uid", "date_from", "date_to", "_auth_token"]
         }
     )
 
