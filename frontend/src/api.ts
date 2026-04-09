@@ -52,6 +52,30 @@ export async function registerUser(
     }    
 }
 
+export async function forgotPassword(email: string): Promise<void> {
+    const res = await fetch(`${API_URL}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Request failed');
+    }
+}
+
+export async function resetPassword(token: string, password: string): Promise<void> {
+    const res = await fetch(`${API_URL}/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, password }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Reset failed');
+    }
+}
+
 export async function fetchAdminUsers(): Promise<{ users: AdminUser[] }> {
     const res = await fetch(`${API_URL}/admin/users`, {
         headers: { Authorization: `Bearer ${getToken()}` },

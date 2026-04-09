@@ -15,7 +15,8 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getAlerts, createAlert, deleteAlert,
     getScheduledReports, createScheduledReport, deleteScheduledReport,
     getRolePermissions, getAllRoles, updateUserRole,
-    getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog } from './db.js';
+    getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog,
+    createResetToken, getResetToken, deleteResetToken, updateUserPassword } from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
@@ -175,6 +176,49 @@ app.post('/auth/register', { preHandler: [authenticate, requirePermission('manag
     createUser(uid, username, email, passwordHash, 'viewer');
 
     return reply.status(201).send({ message: 'User created successfully' });
+});
+
+// POST /auth/forgot-password
+app.post('/auth/forgot-password', async (request, reply) => {
+    const { email } = request.body as { email: string };
+    if (!email) return reply.status(400).send({ error: 'Email is required' });
+
+    const user = getUserByEmail(email);
+    // Always return success to avoid leaking whether an email exists
+    if (!user) return reply.send({ message: 'If that email is registered, a reset link has been sent.' });
+
+    const token = randomUUID();
+    createResetToken(user.uid, token);
+
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const resetLink = `${frontendUrl}/reset-password?token=${token}`;
+
+    const html = `
+        <p>You requested a password reset for your Energy Portal account.</p>
+        <p><a href="${resetLink}">Click here to reset your password</a></p>
+        <p>If you did not request this, you can ignore this email.</p>
+    `;
+
+    const { sendEmail } = await import('./emailClient.js');
+    await sendEmail(email, 'Password Reset - Energy Portal', html);
+
+    return reply.send({ message: 'If that email is registered, a reset link has been sent.' });
+});
+
+// POST /auth/reset-password
+app.post('/auth/reset-password', async (request, reply) => {
+    const { token, password } = request.body as { token: string; password: string };
+    if (!token || !password) return reply.status(400).send({ error: 'Token and password are required' });
+    if (password.length < 6) return reply.status(400).send({ error: 'Password must be at least 6 characters' });
+
+    const record = getResetToken(token);
+    if (!record) return reply.status(400).send({ error: 'Invalid or expired reset token' });
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    updateUserPassword(record.uid, passwordHash);
+    deleteResetToken(token);
+
+    return reply.send({ message: 'Password updated successfully' });
 });
 
 // GET /devices

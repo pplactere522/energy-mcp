@@ -16,6 +16,8 @@ import Layout from './components/Layout';
 import Settings from './components/Settings';
 import Compare from './components/Compare';
 import Register from './components/Register';
+import ForgotPassword from './components/ForgotPassword';
+import ResetPassword from './components/ResetPassword';
 import Health from './components/Health';
 import EnergyCost from './components/EnergyCost';
 import RequirePermission from './components/RequirePermission';
@@ -53,6 +55,8 @@ export default function App() {
                 <Routes>
                     <Route path="/login" element={<Login />} />
                     <Route path='/register' element={<Register />} />
+                    <Route path='/forgot-password' element={<ForgotPassword />} />
+                    <Route path='/reset-password' element={<ResetPassword />} />
 
                     <Route
                         path="/facility"

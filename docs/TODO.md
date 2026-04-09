@@ -3,7 +3,10 @@
 
 ## Security & Auth
 - [ ] Implement forced password reset on first login for users created with a temporary password (mark user as requiring reset, force change on login)
-- [ ] Add user-initiated reset password feature (forgot/reset password flow)
+- [x] Add user-initiated reset password feature (forgot/reset password flow)
+- [ ] OAuth support - Allow users to create accounts with google/github etc...
+- [ ] Token expiry
+- [ ] Reset user passwords from admin page
 
 ## Feature Queue (from newchat_prompt.md)
 - [ ] Multiple facilities - Allow user to have multiple facilities

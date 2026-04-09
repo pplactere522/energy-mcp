@@ -143,6 +143,37 @@ export function initDB() {
     initAlertTables();
     initRBAC();
     initAuditLog();
+    initPasswordResetTable();
+}
+
+function initPasswordResetTable() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL,
+            token TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+    `);
+}
+
+export function createResetToken(uid: string, token: string): void {
+    // Remove any existing tokens for this user first
+    db.prepare(`DELETE FROM password_reset_tokens WHERE uid = ?`).run(uid);
+    db.prepare(`INSERT INTO password_reset_tokens (uid, token) VALUES (?, ?)`).run(uid, token);
+}
+
+export function getResetToken(token: string): { uid: string; token: string; created_at: string } | undefined {
+    return db.prepare(`SELECT uid, token, created_at FROM password_reset_tokens WHERE token = ?`).get(token) as
+        { uid: string; token: string; created_at: string } | undefined;
+}
+
+export function deleteResetToken(token: string): void {
+    db.prepare(`DELETE FROM password_reset_tokens WHERE token = ?`).run(token);
+}
+
+export function updateUserPassword(uid: string, passwordHash: string): void {
+    db.prepare(`UPDATE users SET password_hash = ? WHERE uid = ?`).run(passwordHash, uid);
 }
 
 // ─────────────────────────────────────────────

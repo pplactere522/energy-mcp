@@ -17,6 +17,7 @@ export default function Login({ onLogin }: LoginProps) {
     const { login } = useAuth();
     const location = useLocation();
     const registered = location.state?.registered;
+    const passwordReset = location.state?.passwordReset;
 
     async function handleSubmit(e: React.FormEvent) {
         e.preventDefault();
@@ -45,6 +46,9 @@ export default function Login({ onLogin }: LoginProps) {
 
                 {registered && (
                     <p className="text-green-400 text-sm text-center">Acount created! Please sign in.</p>
+                )}
+                {passwordReset && (
+                    <p className="text-green-400 text-sm text-center">Password updated! Please sign in.</p>
                 )}
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
@@ -84,6 +88,11 @@ export default function Login({ onLogin }: LoginProps) {
                     </button>
                 </form>
                 <p className="text-gray-400 text-sm text-center mt-4">
+                    <Link to='/forgot-password' className="text-indigo-400 hover:text-indigo-300">
+                        Forgot password?
+                    </Link>
+                </p>
+                <p className="text-gray-400 text-sm text-center mt-2">
                     Dont have an account? {' '}
                     <Link to='/register' className="text-indigo-400 hover:text-indigo-300">
                         Register
