@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { getToken, clearToken } from './api';
+import { setLogoutHandler } from './api';
 
 export type UserRole = 'super_admin' | 'operations_admin' | 'analyst' | 'viewer';
 
@@ -45,7 +46,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser({ username, uid, role, permissions });
     }
 
+    useEffect(() => {
+        setLogoutHandler(logout);
+    }, []);
+
+
     function logout() {
+        console.log('Logging out user');
         clearToken();
         localStorage.removeItem('username');
         localStorage.removeItem('uid');

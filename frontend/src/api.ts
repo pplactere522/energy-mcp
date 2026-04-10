@@ -5,6 +5,21 @@ const API_URL = 'http://localhost:8000';
 
 let authToken: string | null = null;
 
+let logoutHandler: (() => void) | null = null;
+export function setLogoutHandler(fn: () => void) {
+    logoutHandler = fn;
+}
+
+async function apiFetch(input: RequestInfo, init?: RequestInit): Promise<Response> {
+    let response = await fetch(input, init);
+
+    if (response.status === 401) {
+        if (logoutHandler) logoutHandler(); 
+        throw new Error('Unauthorized. Please log in again.');
+    }
+    return response;
+}
+
 export function setToken(token: string){
     authToken = token;
     localStorage.setItem('token', token)
@@ -23,7 +38,7 @@ export function clearToken(){
 }
 
 export async function loginrequest(username: string, password: string) {
-    const response = await fetch(`${API_URL}/auth/login`, {
+    const response = await apiFetch(`${API_URL}/auth/login`, {
         method: "POST",
         headers: { 'Content-Type': 'application/json'},
         body: JSON.stringify({ username, password })
@@ -41,7 +56,7 @@ export async function registerUser(
   password: string,
   confirmPassword: string,
 ): Promise<void> {
-    const res = await fetch(`${API_URL}/auth/register`, {
+    const res = await apiFetch(`${API_URL}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, email, password, confirmPassword }),
@@ -53,7 +68,7 @@ export async function registerUser(
 }
 
 export async function forgotPassword(email: string): Promise<void> {
-    const res = await fetch(`${API_URL}/auth/forgot-password`, {
+    const res = await apiFetch(`${API_URL}/auth/forgot-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
@@ -65,7 +80,7 @@ export async function forgotPassword(email: string): Promise<void> {
 }
 
 export async function resetPassword(token: string, password: string): Promise<void> {
-    const res = await fetch(`${API_URL}/auth/reset-password`, {
+    const res = await apiFetch(`${API_URL}/auth/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, password }),
@@ -77,7 +92,7 @@ export async function resetPassword(token: string, password: string): Promise<vo
 }
 
 export async function fetchAdminUsers(): Promise<{ users: AdminUser[] }> {
-    const res = await fetch(`${API_URL}/admin/users`, {
+    const res = await apiFetch(`${API_URL}/admin/users`, {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch users');
@@ -85,7 +100,7 @@ export async function fetchAdminUsers(): Promise<{ users: AdminUser[] }> {
 }
 
 export async function fetchAdminRoles(): Promise<{ roles: { id: number; name: string }[] }> {
-    const res = await fetch(`${API_URL}/admin/roles`, {
+    const res = await apiFetch(`${API_URL}/admin/roles`, {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch roles');
@@ -93,7 +108,7 @@ export async function fetchAdminRoles(): Promise<{ roles: { id: number; name: st
 }
 
 export async function adminCreateUser(username: string, email: string, password: string, role: string): Promise<void> {
-    const res = await fetch(`${API_URL}/admin/users`, {
+    const res = await apiFetch(`${API_URL}/admin/users`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({ username, email, password, role }),
@@ -105,7 +120,7 @@ export async function adminCreateUser(username: string, email: string, password:
 }
 
 export async function adminUpdateUserRole(uid: string, role: string): Promise<void> {
-    const res = await fetch(`${API_URL}/admin/users/${uid}/role`, {
+    const res = await apiFetch(`${API_URL}/admin/users/${uid}/role`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({ role }),
@@ -117,7 +132,7 @@ export async function adminUpdateUserRole(uid: string, role: string): Promise<vo
 }
 
 export async function adminSetUserStatus(uid: string, active: boolean): Promise<void> {
-    const res = await fetch(`${API_URL}/admin/users/${uid}/status`, {
+    const res = await apiFetch(`${API_URL}/admin/users/${uid}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify({ active }),
@@ -132,7 +147,7 @@ export async function* streamChat(message: string, history: any[], context: any)
     const token = getToken();
     if (!token) throw new Error('Not authenticated');
 
-    const response = await fetch(`${API_URL}/chat`, {
+    const response = await apiFetch(`${API_URL}/chat`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -180,7 +195,7 @@ export async function getFacilityData() {
     const token = getToken();
     if (!token) throw new Error('Not authenticated');
 
-    const response = await fetch(`${API_URL}/facility`, {
+    const response = await apiFetch(`${API_URL}/facility`, {
         headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!response.ok) throw new Error('Failed to fetch facility data');
@@ -191,7 +206,7 @@ export async function getDeviceData(deviceId: string) {
     const token = getToken();
     if (!token) throw new Error('Not authenticated');
 
-    const response = await fetch(`${API_URL}/device/${deviceId}`, {
+    const response = await apiFetch(`${API_URL}/device/${deviceId}`, {
         headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!response.ok) throw new Error('Failed to fetch device data');
@@ -202,7 +217,7 @@ export async function getDeviceReadings(deviceId: string, field: string, hours: 
     const token = getToken();
     if (!token) throw new Error('Not authenticated');
 
-    const response = await fetch(`${API_URL}/device/${deviceId}/readings?field=${encodeURIComponent(field)}&hours=${hours}`, {
+    const response = await apiFetch(`${API_URL}/device/${deviceId}/readings?field=${encodeURIComponent(field)}&hours=${hours}`, {
         headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!response.ok) throw new Error('Failed to fetch readings');
@@ -215,7 +230,7 @@ export async function getWaveformSamples(id: string) {
     const token = getToken();
     if (!token) throw new Error('Not authenticated');
     
-    const response = await fetch(`${API_URL}/waveform/${id}/samples`, {
+    const response = await apiFetch(`${API_URL}/waveform/${id}/samples`, {
         headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!response.ok) throw new Error('Failed to fetch waveform samples');
@@ -242,7 +257,7 @@ export async function fetchCompareReadings(
     const token = getToken();
     if (!token) throw new Error('Not authenticated');
 
-    const response = await fetch(
+    const response = await apiFetch(
         `${API_URL}/compare?devices=${deviceIds.join(',')}&field=${encodeURIComponent(field)}&hours=${hours}`,
         { headers: { Authorization: `Bearer ${getToken()}` } }
     );
@@ -252,7 +267,7 @@ export async function fetchCompareReadings(
  }
 
  export async function fetchFacilitySummary(): Promise<{ summary: string; data: any }> {
-    const res = await fetch(`${API_URL}/facility/summary`, {
+    const res = await apiFetch(`${API_URL}/facility/summary`, {
         headers: { Authorization: `Bearer ${getToken()}`},
     });
 
@@ -261,7 +276,7 @@ export async function fetchCompareReadings(
  }
 
 export async function fetchFacilityInsights(): Promise<{ insight: string }> {
-    const res = await fetch(`${API_URL}/facility/insights`, {
+    const res = await apiFetch(`${API_URL}/facility/insights`, {
     headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch insights');
@@ -269,7 +284,7 @@ export async function fetchFacilityInsights(): Promise<{ insight: string }> {
 }
 
 export async function fetchDeviceHealthScores(): Promise<{ scores: DeviceHealthScore[] }> {
-    const res = await fetch(`${API_URL}/facility/health`, {
+    const res = await apiFetch(`${API_URL}/facility/health`, {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch health scores');
@@ -281,7 +296,7 @@ export async function fetchEnergyCost(
     hours: number,
     rate: number
 ): Promise<EnergyCostResult> {
-    const res = await fetch(
+    const res = await apiFetch(
         `${API_URL}/energy/cost?reduction=${reduction}&hours=${hours}&rate=${rate}`,
         { headers: { Authorization: `Bearer ${getToken()}` } }
     );
@@ -290,7 +305,7 @@ export async function fetchEnergyCost(
 }
 
 export async function fetchDigestSubscription(): Promise<{ subscription: DigestSubscription | null }> {
-    const res = await fetch(`${API_URL}/digest/subscription`, {
+    const res = await apiFetch(`${API_URL}/digest/subscription`, {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch subscription');
@@ -298,7 +313,7 @@ export async function fetchDigestSubscription(): Promise<{ subscription: DigestS
 }
 
 export async function saveDigestSubscription(data: DigestSubscription): Promise<void> {
-    const res = await fetch(`${API_URL}/digest/subscribe`, {
+    const res = await apiFetch(`${API_URL}/digest/subscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify(data),
@@ -307,7 +322,7 @@ export async function saveDigestSubscription(data: DigestSubscription): Promise<
 }
 
 export async function cancelDigestSubscription(): Promise<void> {
-    const res = await fetch(`${API_URL}/digest/unsubscribe`, {
+    const res = await apiFetch(`${API_URL}/digest/unsubscribe`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${getToken()}` },
     });
@@ -315,7 +330,7 @@ export async function cancelDigestSubscription(): Promise<void> {
 }
 
 export async function fetchAlerts(): Promise<{ alerts: AlertConfig[] }> {
-    const res = await fetch(`${API_URL}/alerts`, {
+    const res = await apiFetch(`${API_URL}/alerts`, {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch alerts');
@@ -328,7 +343,7 @@ export async function createAlert(data: {
   threshold?: number;
   email: string;
 }): Promise<void> {
-    const res = await fetch(`${API_URL}/alerts`, {
+    const res = await apiFetch(`${API_URL}/alerts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify(data),
@@ -337,7 +352,7 @@ export async function createAlert(data: {
 }
 
 export async function deleteAlert(id: number): Promise<void> {
-    const res = await fetch(`${API_URL}/alerts/${id}`, {
+    const res = await apiFetch(`${API_URL}/alerts/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${getToken()}` },
     });
@@ -345,7 +360,7 @@ export async function deleteAlert(id: number): Promise<void> {
 }
 
 export async function fetchScheduledReports(): Promise<{ reports: ScheduledReportConfig[] }> {
-    const res = await fetch(`${API_URL}/scheduled-reports`, {
+    const res = await apiFetch(`${API_URL}/scheduled-reports`, {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to fetch scheduled reports');
@@ -353,7 +368,7 @@ export async function fetchScheduledReports(): Promise<{ reports: ScheduledRepor
 }
 
 export async function createScheduledReport(data: Omit<ScheduledReportConfig, 'id'>): Promise<void> {
-    const res = await fetch(`${API_URL}/scheduled-reports`, {
+    const res = await apiFetch(`${API_URL}/scheduled-reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
         body: JSON.stringify(data),
@@ -362,7 +377,7 @@ export async function createScheduledReport(data: Omit<ScheduledReportConfig, 'i
 }
 
 export async function deleteScheduledReport(id: number): Promise<void> {
-    const res = await fetch(`${API_URL}/scheduled-reports/${id}`, {
+    const res = await apiFetch(`${API_URL}/scheduled-reports/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${getToken()}` },
     });

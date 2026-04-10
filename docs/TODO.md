@@ -5,7 +5,8 @@
 - [ ] Implement forced password reset on first login for users created with a temporary password (mark user as requiring reset, force change on login)
 - [x] Add user-initiated reset password feature (forgot/reset password flow)
 - [ ] OAuth support - Allow users to create accounts with google/github etc...
-- [ ] Token expiry
+- [x] Logout when token expires
+- [ ] Refresh token - Implement refresh token system.  On login also generate a refresh token
 - [ ] Reset user passwords from admin page
 
 ## Feature Queue (from newchat_prompt.md)
