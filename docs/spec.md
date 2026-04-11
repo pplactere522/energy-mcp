@@ -12,6 +12,7 @@
 - Chat with an AI assistant backed by MCP tool servers hooked to a SQLite database and a RAG document store
 - Generate charts and downloadable reports
 - Receive scheduled email digests and threshold alerts
+- Receive AI-generated Smart Alerts with personalized explanations and recommendations
 - Manage users with role-based access control (RBAC)
 
 ### Architecture Summary
@@ -379,6 +380,20 @@ CREATE TABLE alerts (
 );
 ```
 
+### `smart_alerts`
+```sql
+CREATE TABLE smart_alerts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid        TEXT NOT NULL,
+    device_id  TEXT NOT NULL,
+    alert_type TEXT NOT NULL,  -- 'peak_demand' | 'pq' | 'wages' | 'waveform'
+    threshold  REAL,
+    email      TEXT NOT NULL,
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+```
+
 ### `scheduled_reports`
 ```sql
 CREATE TABLE scheduled_reports (
@@ -503,6 +518,13 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 | POST | `/alerts` | `create:alerts` | Create alert (supports multi device_id CSV) |
 | DELETE | `/alerts/:id` | `delete:alerts` | Delete alert |
 
+### Smart Alerts
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/smart-alerts` | `read:alerts` | Returns all smart alerts for uid |
+| POST | `/smart-alerts` | `create:alerts` | Create smart alert (supports multi device_id CSV) |
+| DELETE | `/smart-alerts/:id` | `delete:alerts` | Delete smart alert |
+
 ### Scheduled Reports
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -620,6 +642,12 @@ Three `node-cron` jobs fire every minute:
    - `pq` — PQ event count > threshold
    - `wages` — current.a > threshold
    - `waveform` — any waveform event exists
+
+4. **Smart Alert job** — checks latest device readings against all active smart alerts. When a condition is met:
+   - Gathers context: device name, current value, historical 7-day average
+   - Calls OpenAI (`gpt-4o-mini` or Ollama) to generate a personalized HTML email body with explanation and recommendations
+   - Sends an AI-generated email notification to the configured address
+   - Falls back gracefully if OpenAI call fails
 
 ### Digest Service (`digestService.ts`)
 

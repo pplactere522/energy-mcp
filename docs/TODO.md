@@ -20,9 +20,8 @@
 - [ ] PDF reports
 - [ ] Chat export
 - [ ] Chat sessions
-- [ ] Voice input
 - [ ] Scheduled digest (SMS via Twilio — delivery method TBD)
-- [ ] Expand RAG knowledge base (real company docs)
+- [x] Expand RAG knowledge base (real company docs)
 - [ ] Admin view — manage users and device assignments
 - [ ] Role based access control
 - [ ] "How it works" explainer modal
@@ -30,6 +29,7 @@
 - [ ] Energy cost estimator (deferred)
 - [ ] Anomaly timeline (deferred)
 - [ ] MCP tool for what-if analysis
+- [ ] Smart alerts: AI-driven notifications for predicted outages, high usage, or billing spikes
 
 ## Known Issues / Gotchas
 - [ ] Health scores all show 1/10 due to high seeded anomaly data — cosmetic for now

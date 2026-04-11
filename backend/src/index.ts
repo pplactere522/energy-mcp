@@ -14,6 +14,7 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     upsertDigestSubscription, deleteDigestSubscription,
     getAlerts, createAlert, deleteAlert,
     getScheduledReports, createScheduledReport, deleteScheduledReport,
+    getSmartAlerts, createSmartAlert, deleteSmartAlert,
     getRolePermissions, getAllRoles, updateUserRole,
     getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog,
     createResetToken, getResetToken, deleteResetToken, updateUserPassword } from './db.js';
@@ -708,6 +709,34 @@ app.delete('/alerts/:id', { preHandler: [authenticate, requirePermission('delete
     const { id } = request.params as { id: string };
     deleteAlert(user.uid, parseInt(id));
     return reply.send({ message: 'Alert Detected' });
+});
+
+// Smart Alerts
+app.get('/smart-alerts', { preHandler: [authenticate, requirePermission('read:alerts')] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    return reply.send({ smartAlerts: getSmartAlerts(user.uid) });
+});
+
+app.post('/smart-alerts', { preHandler: [authenticate, requirePermission('create:alerts')] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { deviceIds, alert_type, threshold, email } = request.body as {
+        deviceIds: string[];
+        alert_type: string;
+        threshold?: number;
+        email: string;
+    };
+    if (!deviceIds || !alert_type || !email) {
+        return reply.status(400).send({ error: 'deviceIds, alert_type and email are required' });
+    }
+    createSmartAlert(user.uid, deviceIds, alert_type, threshold ?? null, email);
+    return reply.status(201).send({ message: 'Smart alert created' });
+});
+
+app.delete('/smart-alerts/:id', { preHandler: [authenticate, requirePermission('delete:alerts')] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { id } = request.params as { id: string };
+    deleteSmartAlert(user.uid, parseInt(id));
+    return reply.send({ message: 'Smart alert deleted' });
 });
 
 // Scheduled Reports

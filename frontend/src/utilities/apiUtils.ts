@@ -51,6 +51,15 @@ export interface AlertConfig {
   email: string;
 }
 
+export interface SmartAlertConfig {
+  id?: number;
+  device_id: string;
+  deviceIds?: string[];
+  alert_type: string;
+  threshold?: number;
+  email: string;
+}
+
 export interface ScheduledReportConfig {
   id?: number;
   report_type: string;

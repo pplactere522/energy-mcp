@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
-import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport } from './utilities/db_utils';
+import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -141,6 +141,7 @@ export function initDB() {
     initUsersTable();
     initDigestTable();
     initAlertTables();
+    initSmartAlertsTable();
     initRBAC();
     initAuditLog();
     initPasswordResetTable();
@@ -361,6 +362,21 @@ function initAlertTables() {
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
     `);    
+}
+
+function initSmartAlertsTable() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS smart_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL,
+            device_id TEXT NOT NULL,
+            alert_type TEXT NOT NULL,
+            threshold REAL,
+            email TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+    `);
 }
 
 export function getUserByUsername(username: string) : User | undefined {
@@ -593,4 +609,45 @@ export function createScheduledReport(
 export function deleteScheduledReport(uid: string, id: number): void {
     db.prepare('UPDATE scheduled_reports SET active = 0 WHERE uid = ? AND id = ?').run(uid, id);
 }
- 
+
+// ─────────────────────────────────────────────
+// Smart Alerts (AI-driven, OpenAI explanations)
+// ─────────────────────────────────────────────
+
+export function getSmartAlerts(uid: string): SmartAlert[] {
+    return db.prepare('SELECT * FROM smart_alerts WHERE uid = ? AND active = 1').all(uid) as SmartAlert[];
+}
+
+export function getAllActiveSmartAlerts(): SmartAlert[] {
+    return db.prepare('SELECT * FROM smart_alerts WHERE active = 1').all() as SmartAlert[];
+}
+
+export function createSmartAlert(
+    uid: string,
+    deviceIds: string[],
+    alert_type: string,
+    threshold: number | null,
+    email: string
+): void {
+    db.prepare(`
+        INSERT INTO smart_alerts (uid, device_id, alert_type, threshold, email)
+        VALUES (?, ?, ?, ?, ?)
+    `).run(uid, deviceIds.join(','), alert_type, threshold, email);
+}
+
+export function deleteSmartAlert(uid: string, id: number): void {
+    db.prepare('UPDATE smart_alerts SET active = 0 WHERE uid = ? AND id = ?').run(uid, id);
+}
+
+export function getHistoricalAverage(uid: string, deviceId: string, field: string, hours: number = 168): number | null {
+    const since = new Date(Date.now() - hours * 60 * 60 * 1000)
+        .toISOString().replace('T', ' ').substring(0, 19);
+    const result = db.prepare(`
+        SELECT AVG(value) as avg
+        FROM histlog
+        WHERE uid = ? AND device_id = ? AND field = ?
+        AND measurement = 'load_short'
+        AND timestamp >= ?
+    `).get(uid, deviceId, field, since) as { avg: number | null };
+    return result?.avg ?? null;
+}

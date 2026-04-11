@@ -52,3 +52,14 @@ export interface ScheduledReport {
     email: string;
     active: number;
 }
+
+export interface SmartAlert {
+    id: number;
+    uid: string;
+    device_id: string;
+    alert_type: string;
+    threshold: number | null;
+    email: string;
+    active: number;
+    created_at: string;
+}

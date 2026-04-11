@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, ScheduledReportConfig, AdminUser } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -357,6 +357,36 @@ export async function deleteAlert(id: number): Promise<void> {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to delete alert');
+}
+
+export async function fetchSmartAlerts(): Promise<{ smartAlerts: SmartAlertConfig[] }> {
+    const res = await apiFetch(`${API_URL}/smart-alerts`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch smart alerts');
+    return res.json();
+}
+
+export async function createSmartAlert(data: {
+    deviceIds: string[];
+    alert_type: string;
+    threshold?: number;
+    email: string;
+}): Promise<void> {
+    const res = await apiFetch(`${API_URL}/smart-alerts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error('Failed to create smart alert');
+}
+
+export async function deleteSmartAlert(id: number): Promise<void> {
+    const res = await apiFetch(`${API_URL}/smart-alerts/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to delete smart alert');
 }
 
 export async function fetchScheduledReports(): Promise<{ reports: ScheduledReportConfig[] }> {

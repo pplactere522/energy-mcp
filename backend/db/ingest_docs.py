@@ -71,6 +71,7 @@ def ingest_file(filepath):
     print(f"  Split into {len(chunks)} chunks")
 
     for i, chunk in enumerate(chunks):
+        print(f"    Embedding chunk {i+1}/{len(chunks)}", end="\r")
         embedding = model.encode(chunk).tolist()
         collection.add(
             ids=[f"{filename}_chunk_{i}"],
@@ -78,13 +79,16 @@ def ingest_file(filepath):
             documents=[chunk],
             metadatas=[{"source": filename, "chunk": i}]
         )
-
-
+    print(f"    All {len(chunks)} chunks embedded and stored.")
     print(f"  Done!")
 
 # ingest all files in docs folder
-docs_folder = "./rag_docs"
-for filename in os.listdir(docs_folder):
+docs_folder = "rag_docs"
+all_files = [f for f in os.listdir(docs_folder) if os.path.isfile(os.path.join(docs_folder, f))]
+total_files = len(all_files)
+print(f"Found {total_files} files in {docs_folder}")
+for idx, filename in enumerate(all_files, 1):
+    print(f"\n[{idx}/{total_files}] Starting {filename}")
     filepath = os.path.join(docs_folder, filename)
     ingest_file(filepath)
 
