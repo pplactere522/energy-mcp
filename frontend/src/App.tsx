@@ -22,6 +22,8 @@ import Health from './components/Health';
 import EnergyCost from './components/EnergyCost';
 import RequirePermission from './components/RequirePermission';
 import AdminUsers from './components/AdminUsers';
+import AdminFacilities from './components/AdminFacilities';
+import Dashboard from './components/Dashboard';
 import { AuthProvider } from './AuthContext';
 
 interface ProtectedRouteProps {
@@ -58,6 +60,14 @@ export default function App() {
                     <Route path='/forgot-password' element={<ForgotPassword />} />
                     <Route path='/reset-password' element={<ResetPassword />} />
 
+                    <Route
+                        path="/dashboard"
+                        element={
+                            <ProtectedRoute>
+                                <Dashboard />
+                            </ProtectedRoute>
+                        }
+                    />
                     <Route
                         path="/facility"
                         element={
@@ -203,6 +213,17 @@ export default function App() {
                             <ProtectedRoute>
                                 <RequirePermission permission="manage:users">
                                     <AdminUsers />
+                                </RequirePermission>
+                            </ProtectedRoute>
+                        }
+                    />
+
+                    <Route
+                        path="/admin/facilities"
+                        element={
+                            <ProtectedRoute>
+                                <RequirePermission permission="manage:facilities">
+                                    <AdminFacilities />
                                 </RequirePermission>
                             </ProtectedRoute>
                         }

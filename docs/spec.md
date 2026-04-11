@@ -14,6 +14,7 @@
 - Receive scheduled email digests and threshold alerts
 - Receive AI-generated Smart Alerts with personalized explanations and recommendations
 - Manage users with role-based access control (RBAC)
+- Manage multiple named facilities per user; assign, unassign, and move devices between facilities
 
 ### Architecture Summary
 
@@ -234,6 +235,17 @@ CREATE TABLE users (
 );
 ```
 
+### `facilities`
+```sql
+CREATE TABLE facilities (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    facility_id TEXT NOT NULL UNIQUE,   -- UUID
+    uid         TEXT NOT NULL,           -- owner user id
+    name        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+```
+
 ### `devices`
 ```sql
 CREATE TABLE devices (
@@ -243,6 +255,7 @@ CREATE TABLE devices (
     serial       TEXT,
     location     TEXT,
     install_date TEXT,
+    facility_id  TEXT REFERENCES facilities(facility_id),  -- nullable; NULL = unassigned
     PRIMARY KEY (uid, device_id)
 );
 ```
@@ -462,6 +475,7 @@ CREATE TABLE audit_log (
 | `read:weather` | ✓ | ✓ | ✓ | ✓ |
 | `manage:users` | ✓ | — | — | — |
 | `manage:system` | ✓ | — | — | — |
+| `manage:facilities` | ✓ | ✓ | — | — |
 
 JWT payload includes a `permissions` array resolved at login and re-verified in:
 - TypeScript: `requirePermission()` Fastify preHandler (`middleware/authorize.ts`)
@@ -487,7 +501,7 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 ### Device & Facility
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/facility` | ✓ | Returns uid, name, devices list with last_seen |
+| GET | `/facility` | ✓ | Returns uid, name, facilities (grouped devices), unassigned_devices, and flat devices list |
 | GET | `/device/:deviceId` | ✓ | Returns latest readings + anomaly count + PQ event count + meter info |
 | GET | `/device/:deviceId/readings` | ✓ | Returns 24h sparkline data (voltage, current, watts, etc.) |
 | GET | `/device/:deviceId/waveform/:waveId` | ✓ | Returns waveform sample arrays |
@@ -532,7 +546,7 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 | POST | `/scheduler/reports` | `create:scheduler` | Create scheduled report |
 | DELETE | `/scheduler/reports/:id` | `delete:scheduler` | Delete scheduled report |
 
-### Admin
+### Admin — Users
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/admin/users` | `manage:users` | List all users |
@@ -540,6 +554,16 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 | POST | `/admin/users` | `manage:users` | Create user with specified role |
 | PUT | `/admin/users/:uid/role` | `manage:users` | Change user role |
 | PUT | `/admin/users/:uid/status` | `manage:users` | Activate/deactivate user |
+
+### Admin — Facilities
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/admin/facilities?uid=` | `manage:facilities` | List facilities for a user |
+| POST | `/admin/facilities` | `manage:facilities` | Create facility (body: `{ uid, name }`) |
+| PUT | `/admin/facilities/:facilityId` | `manage:facilities` | Rename facility (body: `{ name }`) |
+| DELETE | `/admin/facilities/:facilityId` | `manage:facilities` | Delete facility (devices become unassigned) |
+| GET | `/admin/devices?uid=` | `manage:facilities` | List all devices for a user with facility info |
+| PUT | `/admin/devices/facility` | `manage:facilities` | Assign/unassign device (body: `{ uid, deviceId, facilityId }`) |
 
 ### Chat History / Email History
 | Method | Path | Auth | Description |
@@ -694,6 +718,7 @@ Twilio client (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`)
 | `/health` | `Health` | authenticated |
 | `/energycost` | `EnergyCost` | `read:billing` |
 | `/admin/users` | `AdminUsers` | `manage:users` |
+| `/admin/facilities` | `AdminFacilities` | `manage:facilities` |
 | `/` | redirect → `/facility` | authenticated |
 
 `ProtectedRoute` wraps authenticated routes in `<Layout>`. `RequirePermission` wraps permission-gated routes.
@@ -704,7 +729,7 @@ Left sidebar (Tailwind dark theme — `gray-900/950`) shows nav links conditiona
 - Energy Cost, Billing, Scheduler — `read:billing` / `read:scheduler`
 - Reports group (Report, C-Suite, Billing) — `run:reports` / `read:billing`
 - History group (Chat History, Email History)
-- Chat, Settings, Users, Logout (bottom)
+- Chat, Settings, Users, Facilities (admin only), Logout (bottom)
 
 ### Auth Context (`AuthContext.tsx`)
 Stores `{ username, uid, role, permissions }` in React state AND `localStorage`. Restores on page refresh. Provides `login()`, `logout()`, `hasPermission(permission)`.

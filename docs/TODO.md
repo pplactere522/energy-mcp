@@ -10,7 +10,8 @@
 - [ ] Reset user passwords from admin page
 
 ## Feature Queue (from newchat_prompt.md)
-- [ ] Multiple facilities - Allow user to have multiple facilities
+- [x] Multiple facilities - Allow user to have multiple facilities
+- [ ] Frotnend redesign2 - landing page will not longer be facilities.  Will now be a dashboard which will have widgets and configurable ui
 - [ ] Move devices - Allow users to move devices between facilities
 - [ ] Anomaly explanation — AI explains what likely caused a detected anomaly
 - [ ] Comparative benchmarking — "is my voltage normal compared to typical facilities?"

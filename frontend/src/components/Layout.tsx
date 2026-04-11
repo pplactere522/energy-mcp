@@ -43,6 +43,7 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
 
                 {/* Nav links */}
                 <div className="p-3 border-b border-gray-800">
+                    <SidebarNavLink to="/dashboard" label="🏠 Dashboard" />
                     <SidebarNavLink to="/facility" label="🏭 Facility" />
                     <SidebarNavLink to="/compare" label="⚖️ Compare" />
                     <SidebarNavLink to="/health" label="❤️ Health" />
@@ -74,6 +75,7 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
 
                     <SidebarNavLink to="/settings" label="⚙️ Settings" />
                     {hasPermission('manage:users') && <SidebarNavLink to="/admin/users" label="👥 Users" />}
+                    {hasPermission('manage:facilities') && <SidebarNavLink to="/admin/facilities" label="🏭 Facilities" />}
                     <button
                         onClick={handleLogout}
                         className="w-full flex items-center gap-2 px-3 h-12 rounded-lg text-sm text-gray-400 hover:text-red-400 hover:bg-gray-800 transition-colors"

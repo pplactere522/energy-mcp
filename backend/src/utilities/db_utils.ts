@@ -7,6 +7,7 @@ export interface User {
     email: string;
     password_hash: string;
     role: UserRole;
+    main_facility_id?: string | null;
     active: number;
     created_at: string;
 }
@@ -61,5 +62,13 @@ export interface SmartAlert {
     threshold: number | null;
     email: string;
     active: number;
+    created_at: string;
+}
+
+export interface Facility {
+    id: number;
+    facility_id: string;
+    uid: string;
+    name: string;
     created_at: string;
 }

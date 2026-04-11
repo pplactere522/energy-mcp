@@ -19,6 +19,7 @@ export interface Device {
     anomalies: number;
     pq_events: number;
     latest: DeviceReadings;
+    facility_id: string | null;
 }
 
 interface DeviceReadings {

@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
-import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert } from './utilities/db_utils';
+import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert, Facility } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -9,7 +9,7 @@ db.pragma('journal_mode = WAL');
 
 export function getFacilityDevices(uid: string) {
     return db.prepare(`
-        SELECT dl.device_id, d.name as device_name, MAX(dl.timestamp) as last_seen
+        SELECT dl.device_id, d.name as device_name, MAX(dl.timestamp) as last_seen, d.facility_id
         FROM device_latest dl
         LEFT JOIN devices d ON dl.uid = d.uid AND dl.device_id = d.device_id
         WHERE dl.uid = ?
@@ -145,6 +145,7 @@ export function initDB() {
     initRBAC();
     initAuditLog();
     initPasswordResetTable();
+    initFacilitiesTable();
 }
 
 function initPasswordResetTable() {
@@ -156,6 +157,102 @@ function initPasswordResetTable() {
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
     `);
+}
+
+// ─────────────────────────────────────────────
+// Facilities
+// ─────────────────────────────────────────────
+
+function initFacilitiesTable() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS facilities (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            facility_id TEXT NOT NULL UNIQUE,
+            uid         TEXT NOT NULL,
+            name        TEXT NOT NULL,
+            created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+    `);
+    // Migrate devices table to add facility_id column if not present
+    const deviceCols = (db.prepare(`PRAGMA table_info(devices)`).all() as { name: string }[]).map(c => c.name);
+    if (deviceCols.length > 0 && !deviceCols.includes('facility_id')) {
+        db.exec(`ALTER TABLE devices ADD COLUMN facility_id TEXT REFERENCES facilities(facility_id)`);
+    }
+}
+
+export function getFacilities(uid: string): Facility[] {
+    return db.prepare(`
+        SELECT id, facility_id, uid, name, created_at
+        FROM facilities
+        WHERE uid = ?
+        ORDER BY name
+    `).all(uid) as Facility[];
+}
+
+export function getFacilityById(facilityId: string): Facility | undefined {
+    return db.prepare(`
+        SELECT id, facility_id, uid, name, created_at FROM facilities WHERE facility_id = ?
+    `).get(facilityId) as Facility | undefined;
+}
+
+export function createFacility(uid: string, facilityId: string, name: string): void {
+    db.prepare(`
+        INSERT INTO facilities (facility_id, uid, name) VALUES (?, ?, ?)
+    `).run(facilityId, uid, name);
+}
+
+export function renameFacility(facilityId: string, uid: string, name: string): void {
+    db.prepare(`
+        UPDATE facilities SET name = ? WHERE facility_id = ? AND uid = ?
+    `).run(name, facilityId, uid);
+}
+
+export function deleteFacility(facilityId: string, uid: string): void {
+    // Unassign all devices first
+    db.prepare(`UPDATE devices SET facility_id = NULL WHERE facility_id = ? AND uid = ?`).run(facilityId, uid);
+    db.prepare(`UPDATE users SET main_facility_id = NULL WHERE uid = ? AND main_facility_id = ?`).run(uid, facilityId);
+    db.prepare(`DELETE FROM facilities WHERE facility_id = ? AND uid = ?`).run(facilityId, uid);
+}
+
+export function setMainFacility(uid: string, facilityId: string | null): void {
+    db.prepare(`UPDATE users SET main_facility_id = ? WHERE uid = ?`).run(facilityId, uid);
+}
+
+export function assignDeviceToFacility(uid: string, deviceId: string, facilityId: string | null): void {
+    db.prepare(`UPDATE devices SET facility_id = ? WHERE uid = ? AND device_id = ?`).run(facilityId, uid, deviceId);
+}
+
+export function getDevicesForFacility(uid: string, facilityId: string) {
+    return db.prepare(`
+        SELECT dl.device_id, d.name as device_name, MAX(dl.timestamp) as last_seen, d.facility_id
+        FROM device_latest dl
+        LEFT JOIN devices d ON dl.uid = d.uid AND dl.device_id = d.device_id
+        WHERE dl.uid = ? AND d.facility_id = ?
+        GROUP BY dl.device_id
+        ORDER BY dl.device_id
+    `).all(uid, facilityId);
+}
+
+export function getUnassignedDevices(uid: string) {
+    return db.prepare(`
+        SELECT dl.device_id, d.name as device_name, MAX(dl.timestamp) as last_seen, d.facility_id
+        FROM device_latest dl
+        LEFT JOIN devices d ON dl.uid = d.uid AND dl.device_id = d.device_id
+        WHERE dl.uid = ? AND (d.facility_id IS NULL OR d.facility_id = '')
+        GROUP BY dl.device_id
+        ORDER BY dl.device_id
+    `).all(uid);
+}
+
+export function getAllDevicesForUser(uid: string) {
+    return db.prepare(`
+        SELECT dl.device_id, d.name as device_name, MAX(dl.timestamp) as last_seen, d.facility_id
+        FROM device_latest dl
+        LEFT JOIN devices d ON dl.uid = d.uid AND dl.device_id = d.device_id
+        WHERE dl.uid = ?
+        GROUP BY dl.device_id
+        ORDER BY dl.device_id
+    `).all(uid);
 }
 
 export function createResetToken(uid: string, token: string): void {
@@ -205,7 +302,7 @@ function initRBAC() {
         'read:devices', 'read:facility', 'run:chat', 'read:reports', 'run:reports',
         'read:billing', 'read:scheduler', 'create:scheduler', 'delete:scheduler',
         'read:alerts', 'create:alerts', 'delete:alerts', 'manage:digest', 'read:digest',
-        'read:docs', 'read:weather', 'manage:users', 'manage:system',
+        'read:docs', 'read:weather', 'manage:users', 'manage:system', 'manage:facilities',
     ];
 
     const rolePerms: Record<string, string[]> = {
@@ -214,7 +311,7 @@ function initRBAC() {
             'read:devices', 'read:facility', 'run:chat', 'read:reports', 'run:reports',
             'read:billing', 'read:scheduler', 'create:scheduler', 'delete:scheduler',
             'read:alerts', 'create:alerts', 'delete:alerts', 'manage:digest', 'read:digest',
-            'read:docs', 'read:weather',
+            'read:docs', 'read:weather', 'manage:facilities',
         ],
         analyst: [
             'read:devices', 'read:facility', 'run:chat', 'read:reports', 'run:reports',
@@ -311,6 +408,7 @@ function initUsersTable() {
         email TEXT NOT NULL UNIQUE,
         password_hash TEXT NOT NULL,
         role TEXT NOT NULL DEFAULT 'viewer',
+        main_facility_id TEXT,
         active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
         )
@@ -319,6 +417,9 @@ function initUsersTable() {
     const cols = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[]).map(c => c.name);
     if (!cols.includes('active')) {
         db.exec(`ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1`);
+    }
+    if (!cols.includes('main_facility_id')) {
+        db.exec(`ALTER TABLE users ADD COLUMN main_facility_id TEXT`);
     }
 }
 

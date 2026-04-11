@@ -28,7 +28,7 @@ export default function Login({ onLogin }: LoginProps) {
             const data = await loginrequest(username, password);
             onLogin?.(data);
             login(data.token, data.username, data.uid, data.role, data.permissions ?? []);
-            navigate('/facility');
+            navigate('/dashboard');
         } catch {
             setError('Invalid username or password');
         } finally {

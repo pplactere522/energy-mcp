@@ -17,7 +17,9 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getSmartAlerts, createSmartAlert, deleteSmartAlert,
     getRolePermissions, getAllRoles, updateUserRole,
     getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog,
-    createResetToken, getResetToken, deleteResetToken, updateUserPassword } from './db.js';
+    createResetToken, getResetToken, deleteResetToken, updateUserPassword,
+    getFacilities, getFacilityById, createFacility, renameFacility, deleteFacility,
+    assignDeviceToFacility, getAllDevicesForUser, setMainFacility } from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
@@ -142,6 +144,7 @@ app.get('/auth/me', { preHandler: authenticate }, async (request, reply) => {
         username: user.username,
         uid: user.uid,
         name: userData?.username,
+        main_facility_id: userData?.main_facility_id ?? null,
     };
 });
 
@@ -313,38 +316,83 @@ app.get('/reports/:filename', async (request, reply) => {
     return reply.type('text/csv').send(stream);
 });
 
-// GET /facility — all devices with summary data
+// GET /facility — all devices grouped by facility (+ unassigned)
 app.get('/facility', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
     const user = request.user as { uid: string; username: string };
     
     const userData = getUserById(user.uid);
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });
 
+    const allDevices = getFacilityDevices(user.uid) as any[];
+    const facilities = getFacilities(user.uid);
 
-    const devices = getFacilityDevices(user.uid) as any[];
-
-    const deviceSummaries = await Promise.all(devices.map(async (device: any) => {
+    async function buildDeviceSummary(device: any) {
         const latest    = getLatestReadings(user.uid, device.device_id) as any[];
         const anomalies = getAnomalyCount(user.uid, device.device_id);
         const pqCount   = getPQEventCount(user.uid, device.device_id);
         const status    = getDeviceStatus(device.last_seen);
-        
         return {
             device_id:   device.device_id,
-            device_name: device?.device_name || device.device_id,//fallback to id if no name
+            device_name: device?.device_name || device.device_id,
+            facility_id: device.facility_id ?? null,
             status,
             last_seen:   device.last_seen,
             anomalies,
             pq_events:   pqCount,
             latest: get_readings(latest)
         };
+    }
+
+    const deviceSummaries = await Promise.all(allDevices.map(buildDeviceSummary));
+
+    // Group devices into their facilities
+    const facilityMap: Record<string, typeof deviceSummaries> = {};
+    const unassignedDevices: typeof deviceSummaries = [];
+
+    for (const dev of deviceSummaries) {
+        if (dev.facility_id) {
+            if (!facilityMap[dev.facility_id]) facilityMap[dev.facility_id] = [];
+            facilityMap[dev.facility_id].push(dev);
+        } else {
+            unassignedDevices.push(dev);
+        }
+    }
+
+    const facilitiesWithDevices = facilities.map(f => ({
+        facility_id: f.facility_id,
+        name: f.name,
+        devices: facilityMap[f.facility_id] ?? [],
     }));
 
     return {
-        uid:      user.uid,
-        name:     userData?.username,
-        devices:  deviceSummaries
+        uid:                user.uid,
+        name:               userData?.username,
+        main_facility_id:   userData?.main_facility_id ?? null,
+        facilities:         facilitiesWithDevices,
+        unassigned_devices: unassignedDevices,
+        // flat list kept for backward-compat (chat context, summary, health)
+        devices:            deviceSummaries,
     };
+});
+
+app.put('/facility/main', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { facility_id } = request.body as { facility_id?: string | null };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });
+
+    if (facility_id === null || facility_id === undefined || facility_id === '') {
+        setMainFacility(user.uid, null);
+        return reply.send({ message: 'Main facility cleared', main_facility_id: null });
+    }
+
+    const target = getFacilityById(facility_id);
+    if (!target || target.uid !== user.uid) {
+        return reply.status(404).send({ error: 'Facility not found' });
+    }
+
+    setMainFacility(user.uid, facility_id);
+    return reply.send({ message: 'Main facility updated', main_facility_id: facility_id });
 });
 
 app.get('/facility/summary', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
@@ -851,6 +899,69 @@ app.put('/admin/users/:uid/status', { preHandler: [authenticate, requirePermissi
     setUserStatus(uid, active ? 1 : 0);
     appendAuditLog(actor.uid, uid, active ? 'activate_user' : 'deactivate_user');
     return reply.send({ message: active ? 'User activated' : 'User deactivated' });
+});
+
+// ─────────────────────────────────────────────
+// Admin — facility management (manage:facilities)
+// ─────────────────────────────────────────────
+
+// GET /admin/facilities?uid=xxx — list facilities for a user
+app.get('/admin/facilities', { preHandler: [authenticate, requirePermission('manage:facilities')] }, async (request, reply) => {
+    const { uid } = request.query as { uid: string };
+    if (!uid) return reply.status(400).send({ error: 'uid query param required' });
+    return reply.send({ facilities: getFacilities(uid) });
+});
+
+// POST /admin/facilities — create a facility for a user
+app.post('/admin/facilities', { preHandler: [authenticate, requirePermission('manage:facilities')] }, async (request, reply) => {
+    const actor = request.user as { uid: string };
+    const { uid, name } = request.body as { uid: string; name: string };
+    if (!uid || !name?.trim()) return reply.status(400).send({ error: 'uid and name are required' });
+    const facilityId = randomUUID();
+    createFacility(uid, facilityId, name.trim());
+    appendAuditLog(actor.uid, uid, 'create_facility', `name=${name}`);
+    return reply.status(201).send({ facility_id: facilityId });
+});
+
+// PUT /admin/facilities/:facilityId — rename a facility
+app.put('/admin/facilities/:facilityId', { preHandler: [authenticate, requirePermission('manage:facilities')] }, async (request, reply) => {
+    const actor = request.user as { uid: string };
+    const { facilityId } = request.params as { facilityId: string };
+    const { name } = request.body as { name: string };
+    if (!name?.trim()) return reply.status(400).send({ error: 'name is required' });
+    const facility = getFacilityById(facilityId);
+    if (!facility) return reply.status(404).send({ error: 'Facility not found' });
+    renameFacility(facilityId, facility.uid, name.trim());
+    appendAuditLog(actor.uid, facility.uid, 'rename_facility', `facilityId=${facilityId} name=${name}`);
+    return reply.send({ message: 'Facility renamed' });
+});
+
+// DELETE /admin/facilities/:facilityId — delete a facility (unassigns its devices)
+app.delete('/admin/facilities/:facilityId', { preHandler: [authenticate, requirePermission('manage:facilities')] }, async (request, reply) => {
+    const actor = request.user as { uid: string };
+    const { facilityId } = request.params as { facilityId: string };
+    const facility = getFacilityById(facilityId);
+    if (!facility) return reply.status(404).send({ error: 'Facility not found' });
+    deleteFacility(facilityId, facility.uid);
+    appendAuditLog(actor.uid, facility.uid, 'delete_facility', `facilityId=${facilityId}`);
+    return reply.send({ message: 'Facility deleted' });
+});
+
+// GET /admin/devices?uid=xxx — list all devices for a user with facility info
+app.get('/admin/devices', { preHandler: [authenticate, requirePermission('manage:facilities')] }, async (request, reply) => {
+    const { uid } = request.query as { uid: string };
+    if (!uid) return reply.status(400).send({ error: 'uid query param required' });
+    return reply.send({ devices: getAllDevicesForUser(uid) });
+});
+
+// PUT /admin/devices/facility — assign or unassign a device to/from a facility
+app.put('/admin/devices/facility', { preHandler: [authenticate, requirePermission('manage:facilities')] }, async (request, reply) => {
+    const actor = request.user as { uid: string };
+    const { uid, deviceId, facilityId } = request.body as { uid: string; deviceId: string; facilityId: string | null };
+    if (!uid || !deviceId) return reply.status(400).send({ error: 'uid and deviceId are required' });
+    assignDeviceToFacility(uid, deviceId, facilityId ?? null);
+    appendAuditLog(actor.uid, uid, 'assign_device_facility', `deviceId=${deviceId} facilityId=${facilityId ?? 'unassigned'}`);
+    return reply.send({ message: 'Device assignment updated' });
 });
 
 // ─────────────────────────────────────────────

@@ -78,3 +78,18 @@ export interface AdminUser {
     active: number;
     created_at: string;
 }
+
+export interface FacilityRecord {
+    id: number;
+    facility_id: string;
+    uid: string;
+    name: string;
+    created_at: string;
+}
+
+export interface AdminDevice {
+    device_id: string;
+    device_name: string | null;
+    last_seen: string;
+    facility_id: string | null;
+}

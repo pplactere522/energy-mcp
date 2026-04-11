@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser, FacilityRecord, AdminDevice } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -199,6 +199,23 @@ export async function getFacilityData() {
         headers: { 'Authorization': `Bearer ${token}` }
     });
     if (!response.ok) throw new Error('Failed to fetch facility data');
+    return response.json();
+}
+
+export async function updateMainFacility(facilityId: string | null): Promise<{ main_facility_id: string | null }> {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const response = await apiFetch(`${API_URL}/facility/main`, {
+        method: 'PUT',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ facility_id: facilityId }),
+    });
+
+    if (!response.ok) throw new Error('Failed to update main facility');
     return response.json();
 }
 
@@ -412,4 +429,72 @@ export async function deleteScheduledReport(id: number): Promise<void> {
         headers: { Authorization: `Bearer ${getToken()}` },
     });
     if (!res.ok) throw new Error('Failed to delete scheduled report');
+}
+
+// ─────────────────────────────────────────────
+// Admin — Facility management
+// ─────────────────────────────────────────────
+
+export async function fetchAdminFacilities(uid: string): Promise<{ facilities: FacilityRecord[] }> {
+    const res = await apiFetch(`${API_URL}/admin/facilities?uid=${encodeURIComponent(uid)}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch facilities');
+    return res.json();
+}
+
+export async function adminCreateFacility(uid: string, name: string): Promise<{ facility_id: string }> {
+    const res = await apiFetch(`${API_URL}/admin/facilities`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ uid, name }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Failed to create facility');
+    }
+    return res.json();
+}
+
+export async function adminRenameFacility(facilityId: string, name: string): Promise<void> {
+    const res = await apiFetch(`${API_URL}/admin/facilities/${facilityId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ name }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Failed to rename facility');
+    }
+}
+
+export async function adminDeleteFacility(facilityId: string): Promise<void> {
+    const res = await apiFetch(`${API_URL}/admin/facilities/${facilityId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Failed to delete facility');
+    }
+}
+
+export async function fetchAdminDevices(uid: string): Promise<{ devices: AdminDevice[] }> {
+    const res = await apiFetch(`${API_URL}/admin/devices?uid=${encodeURIComponent(uid)}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch devices');
+    return res.json();
+}
+
+export async function adminAssignDeviceFacility(uid: string, deviceId: string, facilityId: string | null): Promise<void> {
+    const res = await apiFetch(`${API_URL}/admin/devices/facility`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ uid, deviceId, facilityId }),
+    });
+    if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? 'Failed to assign device');
+    }
 }
