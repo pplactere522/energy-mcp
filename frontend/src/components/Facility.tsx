@@ -6,6 +6,7 @@ import type { Device, ReadingsResponse } from '../utilities/DeviceData.ts';
 import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
 import type { DeviceHealthScore } from '../utilities/DeviceData.tsx'
 import HealthBadge from './HealthBadge';
+import { MapWidget } from './widgets/WidgetComponents.tsx';
 
 interface FacilityGroup {
     facility_id: string;
@@ -19,6 +20,8 @@ interface FacilityData {
     main_facility_id?: string | null;
     facilities: FacilityGroup[];
     unassigned_devices: Device[];
+    coordinates?: { lat: number; lng: number };
+
     devices: Device[]; // flat list used by chat context
 }
 
@@ -123,6 +126,7 @@ export default function Facility() {
     const [healthLoading, setHealthLoading] = useState(false);
     const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(null);
     const [savingMainFacility, setSavingMainFacility] = useState(false);
+    const [coordinates, setCoordinates] = useState(facility?.coordinates || { lat: 0, lng: 0 });   
 
     async function loadHealthScores() {
         setHealthLoading(true);
@@ -560,6 +564,8 @@ export default function Facility() {
                         <p>No facilities available</p>
                     </div>
                 )}
+
+            <MapWidget config={{ location: coordinates }} onConfigChange={cfg => setCoordinates(cfg.location)} />               
             </div>
 
             {/* Chat Window */}

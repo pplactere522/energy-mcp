@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
-import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert, Facility } from './utilities/db_utils';
+import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert, Facility, DashboardLayout } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -146,6 +146,34 @@ export function initDB() {
     initAuditLog();
     initPasswordResetTable();
     initFacilitiesTable();
+    initDashboardTable();
+}
+
+function initDashboardTable() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS dashboard_layouts (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid         TEXT NOT NULL UNIQUE,
+            layout_json TEXT NOT NULL DEFAULT '[]',
+            updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+        )
+    `);
+}
+
+export function getDashboardLayout(uid: string): DashboardLayout | undefined {
+    return db.prepare(
+        `SELECT id, uid, layout_json, updated_at FROM dashboard_layouts WHERE uid = ?`
+    ).get(uid) as DashboardLayout | undefined;
+}
+
+export function upsertDashboardLayout(uid: string, layoutJson: string): void {
+    db.prepare(`
+        INSERT INTO dashboard_layouts (uid, layout_json, updated_at)
+        VALUES (?, ?, datetime('now'))
+        ON CONFLICT(uid) DO UPDATE SET
+            layout_json = excluded.layout_json,
+            updated_at  = excluded.updated_at
+    `).run(uid, layoutJson);
 }
 
 function initPasswordResetTable() {
@@ -543,6 +571,61 @@ export function getFacilitySummaryData(uid: string): {
     const worstPfDevice = getMeterInfo(uid, worstPf?.device_id)?.name ?? worstPf?.device_id ?? 'unknown';
 
     return {
+        totalVoltageAnomalies,
+        totalPfAnomalies,
+        worstVoltageDevice,
+        worstPfDevice,
+        totalPqEvents: pqCount.count,
+        deviceCount: deviceCount.count,
+    };
+}
+
+export function getFacilityStatsById(uid: string, facilityId: string): {
+    facilityName: string;
+    totalVoltageAnomalies: number;
+    totalPfAnomalies: number;
+    worstVoltageDevice: string;
+    worstPfDevice: string;
+    totalPqEvents: number;
+    deviceCount: number;
+} {
+    const currentMonth = new Date().toISOString().slice(0, 7);
+
+    const facility = getFacilityById(facilityId);
+
+    const anomalies = db.prepare(`
+        SELECT das.device_id,
+            SUM(das.voltage_anomalies) as voltage_anomalies,
+            SUM(das.pf_anomalies) as pf_anomalies
+        FROM device_anomaly_summary das
+        INNER JOIN devices d ON das.uid = d.uid AND das.device_id = d.device_id
+        WHERE das.uid = ? AND das.month = ? AND d.facility_id = ?
+        GROUP BY das.device_id
+    `).all(uid, currentMonth, facilityId) as { device_id: string; voltage_anomalies: number; pf_anomalies: number }[];
+
+    const totalVoltageAnomalies = anomalies.reduce((sum, r) => sum + r.voltage_anomalies, 0);
+    const totalPfAnomalies = anomalies.reduce((sum, r) => sum + r.pf_anomalies, 0);
+
+    const worstVoltage = [...anomalies].sort((a, b) => b.voltage_anomalies - a.voltage_anomalies)[0];
+    const worstPf = [...anomalies].sort((a, b) => b.pf_anomalies - a.pf_anomalies)[0];
+
+    const pqCount = db.prepare(`
+        SELECT COUNT(*) as count FROM pq_log pl
+        INNER JOIN devices d ON pl.uid = d.uid AND pl.device_id = d.device_id
+        WHERE pl.uid = ? AND d.facility_id = ?
+    `).get(uid, facilityId) as { count: number };
+
+    const deviceCount = db.prepare(`
+        SELECT COUNT(*) as count
+        FROM devices
+        WHERE uid = ? AND facility_id = ?
+    `).get(uid, facilityId) as { count: number };
+
+    const worstVoltageDevice = getMeterInfo(uid, worstVoltage?.device_id)?.name ?? worstVoltage?.device_id ?? 'N/A';
+    const worstPfDevice = getMeterInfo(uid, worstPf?.device_id)?.name ?? worstPf?.device_id ?? 'N/A';
+
+    return {
+        facilityName: facility?.name ?? facilityId,
         totalVoltageAnomalies,
         totalPfAnomalies,
         worstVoltageDevice,

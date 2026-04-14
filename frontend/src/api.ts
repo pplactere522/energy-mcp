@@ -292,6 +292,22 @@ export async function fetchCompareReadings(
     return res.json();
  }
 
+export async function fetchFacilitySummaryById(facilityId: string): Promise<{ data: {
+    facilityName: string;
+    totalVoltageAnomalies: number;
+    totalPfAnomalies: number;
+    worstVoltageDevice: string;
+    worstPfDevice: string;
+    totalPqEvents: number;
+    deviceCount: number;
+} }> {
+    const res = await apiFetch(`${API_URL}/facility/summary/${encodeURIComponent(facilityId)}`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch facility summary');
+    return res.json();
+}
+
 export async function fetchFacilityInsights(): Promise<{ insight: string }> {
     const res = await apiFetch(`${API_URL}/facility/insights`, {
     headers: { Authorization: `Bearer ${getToken()}` },
@@ -497,4 +513,25 @@ export async function adminAssignDeviceFacility(uid: string, deviceId: string, f
         const data = await res.json();
         throw new Error(data.error ?? 'Failed to assign device');
     }
+}
+
+// ─────────────────────────────────────────────
+// Dashboard Layout
+// ─────────────────────────────────────────────
+
+export async function fetchDashboardLayout(): Promise<{ layout: unknown[] | null }> {
+    const res = await apiFetch(`${API_URL}/dashboard/layout`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch dashboard layout');
+    return res.json();
+}
+
+export async function saveDashboardLayout(layout: unknown[]): Promise<void> {
+    const res = await apiFetch(`${API_URL}/dashboard/layout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ layout }),
+    });
+    if (!res.ok) throw new Error('Failed to save dashboard layout');
 }

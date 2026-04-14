@@ -19,7 +19,9 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog,
     createResetToken, getResetToken, deleteResetToken, updateUserPassword,
     getFacilities, getFacilityById, createFacility, renameFacility, deleteFacility,
-    assignDeviceToFacility, getAllDevicesForUser, setMainFacility } from './db.js';
+    assignDeviceToFacility, getAllDevicesForUser, setMainFacility,
+    getDashboardLayout, upsertDashboardLayout,
+    getFacilityStatsById } from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
@@ -420,6 +422,17 @@ app.get('/facility/summary', { preHandler: [authenticate, requirePermission('rea
     const summary = json.choices?.[0]?.message?.content ?? 'Unable to generate summary.';
 
     return reply.send({ summary, data });
+});
+
+app.get('/facility/summary/:facilityId', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
+    const user = request.user as { uid: string; username: string };
+    const { facilityId } = request.params as { facilityId: string };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });
+    if (!facilityId) return reply.status(400).send({ error: 'facilityId required' });
+
+    const data = getFacilityStatsById(user.uid, facilityId);
+    return reply.send({ data });
 });
 
 app.get('/facility/insights', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
@@ -962,6 +975,27 @@ app.put('/admin/devices/facility', { preHandler: [authenticate, requirePermissio
     assignDeviceToFacility(uid, deviceId, facilityId ?? null);
     appendAuditLog(actor.uid, uid, 'assign_device_facility', `deviceId=${deviceId} facilityId=${facilityId ?? 'unassigned'}`);
     return reply.send({ message: 'Device assignment updated' });
+});
+
+// ─────────────────────────────────────────────
+// Dashboard Layout
+// ─────────────────────────────────────────────
+
+// GET /dashboard/layout — get the current user's dashboard layout
+app.get('/dashboard/layout', { preHandler: [authenticate] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const row = getDashboardLayout(user.uid);
+    const layout = row ? JSON.parse(row.layout_json) : null;
+    return reply.send({ layout });
+});
+
+// POST /dashboard/layout — save the current user's dashboard layout
+app.post('/dashboard/layout', { preHandler: [authenticate] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { layout } = request.body as { layout: unknown };
+    if (!Array.isArray(layout)) return reply.status(400).send({ error: 'layout must be an array' });
+    upsertDashboardLayout(user.uid, JSON.stringify(layout));
+    return reply.send({ message: 'Layout saved' });
 });
 
 // ─────────────────────────────────────────────

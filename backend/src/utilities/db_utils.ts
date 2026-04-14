@@ -72,3 +72,10 @@ export interface Facility {
     name: string;
     created_at: string;
 }
+
+export interface DashboardLayout {
+    id: number;
+    uid: string;
+    layout_json: string;
+    updated_at: string;
+}

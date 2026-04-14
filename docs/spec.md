@@ -692,6 +692,64 @@ Twilio client (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`)
 
 ## 11. Frontend Architecture
 
+## 11a. Configurable Dashboard (Widgets)
+
+### Overview
+The landing page features a fully configurable dashboard, inspired by the AWS Console. Users can add, remove, resize, and rearrange widgets. Widget layout and configuration are persisted per user in the backend database.
+
+- **Grid system:** Uses `react-grid-layout` for drag, drop, and resize.
+- **Widget registry:** All available widget templates are defined in a registry. New widgets can be added by updating the registry and providing a component.
+- **Persistence:** User dashboard layouts are stored in the backend (`dashboard_layouts` table) and loaded on login.
+- **Default widgets:** New users see a default set of widgets (Welcome, Facility Summary, Device Health, Quick Links, Clock, etc.).
+- **Extensible:** Adding new widgets only requires updating the registry and providing a React component.
+
+### Backend
+- **Table:**
+    ```sql
+    CREATE TABLE dashboard_layouts (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid         TEXT NOT NULL UNIQUE,
+            layout_json TEXT NOT NULL DEFAULT '[]',
+            updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    ```
+- **API Endpoints:**
+    | Method | Path                | Auth | Description |
+    |--------|---------------------|------|-------------|
+    | GET    | `/dashboard/layout` | ✓    | Get current user's dashboard layout |
+    | POST   | `/dashboard/layout` | ✓    | Save current user's dashboard layout |
+
+### Frontend
+- **Component:** `Dashboard.tsx` (uses `react-grid-layout`)
+- **Widget registry:** `components/widgets/widgetRegistry.ts` defines all available widget templates and their default config/size.
+- **Widget components:** Each widget (e.g., Welcome, Facility Summary, Device Health, Energy Cost, Quick Links, Clock) is a React component in `components/widgets/WidgetComponents.tsx`.
+- **Add widget modal:** Users can add widgets from a template library. Already-added widgets are marked as such.
+- **Edit mode:** Users can toggle edit mode to rearrange, resize, add, or remove widgets. Layout is auto-saved (debounced) to the backend.
+- **Reset:** Users can reset to the default widget layout at any time.
+
+### Adding New Widgets
+1. Add a new entry to `WIDGET_TEMPLATES` in `widgetRegistry.ts` (type, label, icon, default size/config).
+2. Add a new React component to `WidgetComponents.tsx` for the widget's UI.
+3. Add a `case` to the `renderWidget()` switch in `Dashboard.tsx`.
+
+### API Example
+- **GET /dashboard/layout**
+    ```json
+    { "layout": [ { "id": "uuid", "type": "facility_summary", "config": {}, "x": 0, "y": 0, "w": 4, "h": 3 }, ... ] }
+    ```
+- **POST /dashboard/layout**
+    ```json
+    { "layout": [ ... ] }
+    ```
+
+### Permissions
+- Only authenticated users can access or modify their dashboard layout.
+
+### References
+- [react-grid-layout](https://github.com/react-grid-layout/react-grid-layout)
+- Widget registry pattern for extensibility
+
+
 ### Entry Point
 - `main.tsx` → renders `<App />` wrapped in `<ThemeProvider>`
 - `App.tsx` → wraps everything in `<AuthProvider>`, sets up `BrowserRouter` and all routes

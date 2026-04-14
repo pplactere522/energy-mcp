@@ -51,7 +51,7 @@ export default function ChatHistory() {
 			</div>
 
 			{/* Chat Window */}
-			<ChatWindow context= { undefined } />   			
+			<ChatWindow context= { undefined } />
 		</div>
 	);
 }
