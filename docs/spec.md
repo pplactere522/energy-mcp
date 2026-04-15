@@ -714,7 +714,7 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 - **Grid system:** Uses `react-grid-layout` for drag, drop, and resize.
 - **Widget registry:** All available widget templates are defined in a registry. New widgets can be added by updating the registry and providing a component.
 - **Persistence:** User dashboard layouts are stored in the backend (`dashboard_layouts` table) and loaded on login.
-- **Default widgets:** New users see a default set of widgets (Welcome, Facility Summary, Device Health, Quick Links, Chat, Clock, Map etc.).
+- **Default widgets:** New users see a default set of widgets (Welcome, Facility Summary, Device Summary, Device Health, Quick Links, Chat, Clock, Map etc.).
 - **Extensible:** Adding new widgets only requires updating the registry and providing a React component.
 
 ### Backend

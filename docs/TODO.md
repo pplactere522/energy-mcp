@@ -25,6 +25,7 @@
 - [x] Expand RAG knowledge base (real company docs)
 - [x] Admin view — manage users and device assignments
 - [x] Role based access control
+- [x] Device Widget
 - [ ] "How it works" explainer modal
 - [ ] Device detail history tab
 - [ ] Energy cost estimator (deferred)

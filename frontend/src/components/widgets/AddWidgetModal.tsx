@@ -23,7 +23,8 @@ export default function AddWidgetModal({ onAdd, onClose, existing }: AddWidgetMo
                 </div>
                 <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-96 overflow-y-auto">
                     {WIDGET_TEMPLATES.map(t => {
-                        const alreadyAdded = existing.includes(t.type) && t.type !== 'facility_summary'; // allow multiple welcome widgets since it's just a greeting
+                        const allowMultiple = new Set(['welcome', 'device']);
+                        const alreadyAdded = existing.includes(t.type) && !allowMultiple.has(t.type);
                         return (
                             <div
                                 key={t.type}

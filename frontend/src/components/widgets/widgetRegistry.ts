@@ -27,6 +27,14 @@ export const WIDGET_TEMPLATES: WidgetTemplate[] = [
         icon: '🏭',
     },
     {
+        type: 'device',
+        label: 'Device',
+        description: 'A single device card (stats + trends) you can pin to the dashboard.',
+        defaultSize: { w: 4, h: 5, minW: 3, minH: 4, maxW: 6 },
+        defaultConfig: { deviceId: undefined },
+        icon: '📟',
+    },
+    {
         type: 'device_health',
         label: 'Device Health',
         description: 'Health overview bar for all monitored devices.',
