@@ -15,6 +15,7 @@
 - Receive AI-generated Smart Alerts with personalized explanations and recommendations
 - Manage users with role-based access control (RBAC)
 - Manage multiple named facilities per user; assign, unassign, and move devices between facilities
+- **Super-admin demo meters** — add or remove synthetic meters for the logged-in super-admin (`manage:system`): new devices are unassigned to any facility, seeded with ~21 days of 15-minute `histlog` readings, `device_latest` / `device_fields` / `device_anomaly_summary`, and `wave_log` waveform captures (aligned with `seed_pqwave.py`). Removing a meter deletes rollup and waveform/PQ rows for that device and deactivates alerts that reference it; **`histlog` rows are not deleted** (large volume; harmless orphans for demos)
 
 ### Architecture Summary
 
@@ -120,6 +121,8 @@ energy-mcp/
 │       │   ├── Scheduler.tsx        ← Alert + scheduled report management
 │       │   ├── Settings.tsx         ← User profile, AI model, email digest subscription
 │       │   ├── AdminUsers.tsx       ← Super-admin user management table
+│       │   ├── AdminFacilities.tsx  ← Facilities + device assignment per user (`manage:facilities`)
+│       │   ├── AdminDevices.tsx     ← Super-admin demo meters: add/delete seeded devices (`manage:system`)
 │       │   ├── RequirePermission.tsx
 │       │   ├── SidebarNavLink.tsx
 │       │   └── SidebarNavGroup.tsx
@@ -501,6 +504,7 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 ### Device & Facility
 | Method | Path | Auth | Description |
 |---|---|---|---|
+| GET | `/devices` | `read:devices` | List devices for the JWT user: `device_id`, `device_name`, `last_seen`, `facility_id` (from `device_latest` + `devices`) |
 | GET | `/facility` | ✓ | Returns uid, name, facilities (grouped devices), unassigned_devices, and flat devices list |
 | GET | `/device/:deviceId` | ✓ | Returns latest readings + anomaly count + PQ event count + meter info |
 | GET | `/device/:deviceId/readings` | ✓ | Returns 24h sparkline data (voltage, current, watts, etc.) |
@@ -564,6 +568,16 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 | DELETE | `/admin/facilities/:facilityId` | `manage:facilities` | Delete facility (devices become unassigned) |
 | GET | `/admin/devices?uid=` | `manage:facilities` | List all devices for a user with facility info |
 | PUT | `/admin/devices/facility` | `manage:facilities` | Assign/unassign device (body: `{ uid, deviceId, facilityId }`) |
+
+### Admin — Demo devices (super_admin only)
+Uses permission `manage:system` (super_admin has it; operations_admin does not). All operations apply to the **authenticated user’s own `uid`** (you cannot create or delete meters for another account via these routes).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| POST | `/admin/demo-devices` | `manage:system` | Create a new device row (`facility_id` NULL), optional body `{ name?, location? }`, default name `demo_NN`. Seeds ~21 days of 15-minute `histlog` (`load_short`), refreshes `device_latest`, `device_anomaly_summary`, `device_fields`, and inserts ~30–43 `wave_log` events (synthetic six-channel samples, same model as `seed_pqwave.py`). Returns `{ device_id, name }`. Audit: `create_demo_device`. |
+| DELETE | `/admin/demo-devices/:deviceId` | `manage:system` | Deletes the `devices` row for `(JWT uid, deviceId)` if it exists; also deletes matching rows in `device_latest`, `device_fields`, `device_anomaly_summary`, `wave_log`, `pq_log`; sets `active = 0` on `alerts` / `smart_alerts` whose `device_id` CSV list includes this device. **Does not** delete `histlog`. Audit: `delete_demo_device`. |
+
+Implementation: `backend/src/db.ts` — `createDemoDeviceWithSeed()`, `deleteOwnedMeter()`.
 
 ### Chat History / Email History
 | Method | Path | Auth | Description |
@@ -700,7 +714,7 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 - **Grid system:** Uses `react-grid-layout` for drag, drop, and resize.
 - **Widget registry:** All available widget templates are defined in a registry. New widgets can be added by updating the registry and providing a component.
 - **Persistence:** User dashboard layouts are stored in the backend (`dashboard_layouts` table) and loaded on login.
-- **Default widgets:** New users see a default set of widgets (Welcome, Facility Summary, Device Health, Quick Links, Clock, etc.).
+- **Default widgets:** New users see a default set of widgets (Welcome, Facility Summary, Device Health, Quick Links, Chat, Clock, Map etc.).
 - **Extensible:** Adding new widgets only requires updating the registry and providing a React component.
 
 ### Backend
@@ -777,7 +791,8 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 | `/energycost` | `EnergyCost` | `read:billing` |
 | `/admin/users` | `AdminUsers` | `manage:users` |
 | `/admin/facilities` | `AdminFacilities` | `manage:facilities` |
-| `/` | redirect → `/facility` | authenticated |
+| `/admin/devices` | `AdminDevices` | `manage:system` |
+| `/` | redirect → `/login` | — |
 
 `ProtectedRoute` wraps authenticated routes in `<Layout>`. `RequirePermission` wraps permission-gated routes.
 
@@ -787,7 +802,7 @@ Left sidebar (Tailwind dark theme — `gray-900/950`) shows nav links conditiona
 - Energy Cost, Billing, Scheduler — `read:billing` / `read:scheduler`
 - Reports group (Report, C-Suite, Billing) — `run:reports` / `read:billing`
 - History group (Chat History, Email History)
-- Chat, Settings, Users, Facilities (admin only), Logout (bottom)
+- Chat, Settings, Users, Facilities (`manage:facilities`), **Devices** (`manage:system`, super-admin demo meters page), Logout (bottom)
 
 ### Auth Context (`AuthContext.tsx`)
 Stores `{ username, uid, role, permissions }` in React state AND `localStorage`. Restores on page refresh. Provides `login()`, `logout()`, `hasPermission(permission)`.
@@ -829,6 +844,9 @@ Defines fixture data:
 
 ### `seed_pqwave.py`
 Seeds `pq_log` (voltage sags/swells) and `wave_log` (waveform capture events with sample arrays) for all devices.
+
+### Runtime demo meters (no Python script)
+For demos where seeded `histlog` ages out, a **super_admin** can use the UI at `/admin/devices` or `POST /admin/demo-devices` to add a meter tied to their own `uid`. The backend function `createDemoDeviceWithSeed()` in `db.ts` mirrors the field list in `seed_utils.py` for readings and the waveform generator shape in `seed_pqwave.py` for `wave_log` rows. `DELETE /admin/demo-devices/:deviceId` calls `deleteOwnedMeter()` as documented in §7.
 
 ### `ingest_docs.py`
 Reads PDF/DOCX files from `rag_docs/`, splits into 1000-char chunks with 100-char overlap, embeds with `all-MiniLM-L6-v2`, stores in ChromaDB collection `docs`.

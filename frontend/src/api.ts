@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser, FacilityRecord, AdminDevice } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser, FacilityRecord, AdminDevice, MyDeviceListItem } from "./utilities/apiUtils";
 
 const API_URL = 'http://localhost:8000';
 
@@ -512,6 +512,38 @@ export async function adminAssignDeviceFacility(uid: string, deviceId: string, f
     if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error ?? 'Failed to assign device');
+    }
+}
+
+export async function fetchMyDevices(): Promise<{ devices: MyDeviceListItem[] }> {
+    const res = await apiFetch(`${API_URL}/devices`, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch devices');
+    return res.json();
+}
+
+export async function adminCreateDemoDevice(body?: { name?: string; location?: string }): Promise<{ device_id: string; name: string }> {
+    const res = await apiFetch(`${API_URL}/admin/demo-devices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify(body ?? {}),
+    });
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? 'Failed to create demo device');
+    }
+    return res.json();
+}
+
+export async function adminDeleteDemoDevice(deviceId: string): Promise<void> {
+    const res = await apiFetch(`${API_URL}/admin/demo-devices/${encodeURIComponent(deviceId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? 'Failed to delete device');
     }
 }
 

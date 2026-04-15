@@ -11,8 +11,8 @@
 
 ## Feature Queue (from newchat_prompt.md)
 - [x] Multiple facilities - Allow user to have multiple facilities
-- [ ] Frotnend redesign2 - landing page will not longer be facilities.  Will now be a dashboard which will have widgets and configurable ui
-- [ ] Move devices - Allow users to move devices between facilities
+- [x] Frotnend redesign2 - landing page will not longer be facilities.  Will now be a dashboard which will have widgets and configurable ui
+- [x] Move devices - Allow users to move devices between facilities
 - [ ] Anomaly explanation — AI explains what likely caused a detected anomaly
 - [ ] Comparative benchmarking — "is my voltage normal compared to typical facilities?"
 - [ ] AI-generated alerts
@@ -23,8 +23,8 @@
 - [ ] Chat sessions
 - [ ] Scheduled digest (SMS via Twilio — delivery method TBD)
 - [x] Expand RAG knowledge base (real company docs)
-- [ ] Admin view — manage users and device assignments
-- [ ] Role based access control
+- [x] Admin view — manage users and device assignments
+- [x] Role based access control
 - [ ] "How it works" explainer modal
 - [ ] Device detail history tab
 - [ ] Energy cost estimator (deferred)

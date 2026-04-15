@@ -21,7 +21,7 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getFacilities, getFacilityById, createFacility, renameFacility, deleteFacility,
     assignDeviceToFacility, getAllDevicesForUser, setMainFacility,
     getDashboardLayout, upsertDashboardLayout,
-    getFacilityStatsById } from './db.js';
+    getFacilityStatsById, createDemoDeviceWithSeed, deleteOwnedMeter } from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
@@ -975,6 +975,27 @@ app.put('/admin/devices/facility', { preHandler: [authenticate, requirePermissio
     assignDeviceToFacility(uid, deviceId, facilityId ?? null);
     appendAuditLog(actor.uid, uid, 'assign_device_facility', `deviceId=${deviceId} facilityId=${facilityId ?? 'unassigned'}`);
     return reply.send({ message: 'Device assignment updated' });
+});
+
+// POST /admin/demo-devices — super_admin only: add a demo meter for the current user (unassigned facility) + seed readings
+app.post('/admin/demo-devices', { preHandler: [authenticate, requirePermission('manage:system')] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const body = (request.body ?? {}) as { name?: string; location?: string };
+    const created = createDemoDeviceWithSeed(user.uid, { name: body.name, location: body.location });
+    appendAuditLog(user.uid, user.uid, 'create_demo_device', `device_id=${created.device_id} name=${created.name}`);
+    return reply.status(201).send(created);
+});
+
+// DELETE /admin/demo-devices/:deviceId — super_admin only: remove a meter owned by the current user
+app.delete('/admin/demo-devices/:deviceId', { preHandler: [authenticate, requirePermission('manage:system')] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { deviceId } = request.params as { deviceId: string };
+    if (!deviceId) return reply.status(400).send({ error: 'deviceId required' });
+    const decodedId = decodeURIComponent(deviceId);
+    const ok = deleteOwnedMeter(user.uid, decodedId);
+    if (!ok) return reply.status(404).send({ error: 'Device not found' });
+    appendAuditLog(user.uid, user.uid, 'delete_demo_device', `deviceId=${decodedId}`);
+    return reply.send({ message: 'Device removed' });
 });
 
 // ─────────────────────────────────────────────

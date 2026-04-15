@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert, Facility, DashboardLayout } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
@@ -834,4 +835,314 @@ export function getHistoricalAverage(uid: string, deviceId: string, field: strin
         AND timestamp >= ?
     `).get(uid, deviceId, field, since) as { avg: number | null };
     return result?.avg ?? null;
+}
+
+/** Field ranges aligned with `backend/db/seed_utils.py` for demo histlog seeding */
+const DEMO_SEED_FIELD_RANGES: Record<string, [number, number]> = {
+    'readings.voltage.a': [118, 245],
+    'readings.voltage.b': [118, 245],
+    'readings.voltage.c': [118, 245],
+    'readings.current.a': [0, 20],
+    'readings.current.b': [0, 20],
+    'readings.current.c': [0, 20],
+    'readings.frequency': [59.8, 60.2],
+    'readings.watts.total': [0, 5000],
+    'readings.powerfactor.total': [0.7, 1.0],
+    'energy.wh.q14': [0, 1000],
+    'energy.wh.q23': [0, 1000],
+    'energy.varh.q12': [0, 1000],
+    'energy.varh.q34': [0, 1000],
+    'energy.vah.q1234': [0, 1000],
+    'energy.interval.wh.q14': [0, 1000],
+    'energy.interval.wh.q23': [0, 1000],
+    'energy.interval.varh.q12': [0, 1000],
+    'energy.interval.varh.q34': [0, 1000],
+    'energy.interval.var.q1234': [0, 1000],
+    'demand.interval.wh.q14': [0, 1000],
+    'demand.interval.wh.q23': [0, 1000],
+    'demand.interval.varh.q12': [0, 1000],
+    'demand.interval.varh.q34': [0, 1000],
+    'demand.interval.var.q1234': [0, 1000],
+    'demand.watt.pos.total': [0, 1000],
+    'demand.watt.neg.total': [0, 1000],
+    'demand.var.pos.total': [0, 1000],
+    'demand.var.neg.total': [0, 1000],
+    'demand.va.total': [0, 1000],
+    'thd.voltage.a': [0, 100],
+    'thd.voltage.b': [0, 100],
+    'thd.voltage.c': [0, 100],
+    'thd.current.a': [0, 100],
+    'thd.current.b': [0, 100],
+    'thd.current.c': [0, 100],
+};
+
+function formatSqliteLocalTimestamp(d: Date): string {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function addMilliseconds(d: Date, ms: number): Date {
+    return new Date(d.getTime() + ms);
+}
+
+/** Same shape as `np.linspace` inclusive of both ends */
+function linspace(start: number, end: number, count: number): number[] {
+    if (count <= 1) return [start];
+    const step = (end - start) / (count - 1);
+    return Array.from({ length: count }, (_, i) => start + step * i);
+}
+
+/** Port of `seed_pqwave.generate_waveform` (voltages may include sag/swell; currents pass null event). */
+function generateDemoWaveform(
+    samplesPerCycle: number,
+    frequency: number,
+    amplitude: number,
+    phaseOffset: number,
+    distortion: number,
+    eventType: 'sag' | 'swell' | 'interruption' | null,
+    eventStart: number | null,
+    eventEnd: number | null
+): number[] {
+    const n = samplesPerCycle * 2;
+    const times = linspace(0, 2 / frequency, n);
+    const wave: number[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+        const t = times[i];
+        let w = amplitude * Math.sin(2 * Math.PI * frequency * t + phaseOffset);
+        w += distortion * amplitude * Math.sin(2 * Math.PI * 3 * frequency * t);
+        w += distortion * 0.5 * amplitude * Math.sin(2 * Math.PI * 5 * frequency * t);
+        w += distortion * 0.3 * amplitude * Math.sin(2 * Math.PI * 7 * frequency * t);
+        wave[i] = w;
+    }
+    if (eventType && eventStart != null && eventEnd != null) {
+        const hi = Math.min(eventEnd, n);
+        for (let i = Math.max(0, eventStart); i < hi; i++) {
+            if (eventType === 'sag') wave[i] *= 0.7;
+            else if (eventType === 'swell') wave[i] *= 1.15;
+            else if (eventType === 'interruption') wave[i] *= 0.05;
+        }
+    }
+    return wave;
+}
+
+function rmsOf(samples: number[]): number {
+    let sum = 0;
+    for (const x of samples) sum += x * x;
+    return Math.round(Math.sqrt(sum / samples.length) * 10_000) / 10_000;
+}
+
+function samplesToJson(samples: number[]): string {
+    return JSON.stringify(samples.map((x) => Math.round(x * 1e6) / 1e6));
+}
+
+const DEMO_WAVE_TRIGGER_TYPES = ['threshold', 'manual', 'digital'] as const;
+const DEMO_WAVE_SAMPLE_RATES = [64, 128, 256] as const;
+const DEMO_WAVE_FREQUENCY = 60.0;
+
+/**
+ * Super-admin demo: new meter for `uid`, not linked to a facility, with recent histlog/device_latest.
+ */
+export function createDemoDeviceWithSeed(
+    uid: string,
+    options?: { name?: string; location?: string }
+): { device_id: string; name: string } {
+    const deviceId = randomUUID();
+    const countRow = db.prepare('SELECT COUNT(*) as c FROM devices WHERE uid = ?').get(uid) as { c: number };
+    const seq = countRow.c + 1;
+    const name = options?.name?.trim() || `demo_${String(seq).padStart(2, '0')}`;
+    const serial = String(Math.floor(10_000_000 + Math.random() * 89_999_999));
+    const location = options?.location?.trim() || 'Demo site';
+
+    const fieldEntries = Object.entries(DEMO_SEED_FIELD_RANGES);
+    const insertHist = db.prepare(`
+        INSERT INTO histlog (uid, device_id, field, measurement, dst, value, timestamp)
+        VALUES (?, ?, ?, 'load_short', ?, ?, ?)
+    `);
+
+    const end = new Date();
+    const start = new Date(end.getTime() - 21 * 24 * 60 * 60 * 1000);
+    const ms15 = 15 * 60 * 1000;
+    let t = new Date(Math.ceil(start.getTime() / ms15) * ms15);
+
+    const txn = db.transaction(() => {
+        db.prepare(`
+            INSERT INTO devices (uid, device_id, name, serial, location, install_date, facility_id)
+            VALUES (?, ?, ?, ?, ?, datetime('now'), NULL)
+        `).run(uid, deviceId, name, serial, location);
+
+        while (t.getTime() <= end.getTime()) {
+            const ts = formatSqliteLocalTimestamp(t);
+            const dst = t.getMonth() === 2 && t.getDate() >= 8 ? 1 : 0;
+            for (const [field, [low, high]] of fieldEntries) {
+                const value = Math.round((low + Math.random() * (high - low)) * 10_000) / 10_000;
+                insertHist.run(uid, deviceId, field, dst, value, ts);
+            }
+            t = new Date(t.getTime() + ms15);
+        }
+
+        db.prepare(`
+            INSERT OR REPLACE INTO device_latest (uid, device_id, field, value, timestamp)
+            SELECT uid, device_id, field, value, timestamp
+            FROM histlog h1
+            WHERE measurement = 'load_short'
+              AND h1.uid = ? AND h1.device_id = ?
+              AND timestamp = (
+                SELECT MAX(timestamp) FROM histlog h2
+                WHERE h2.uid = h1.uid AND h2.device_id = h1.device_id AND h2.field = h1.field
+                  AND h2.measurement = 'load_short'
+              )
+        `).run(uid, deviceId);
+
+        db.prepare(`
+            INSERT OR REPLACE INTO device_anomaly_summary
+                (uid, device_id, month, voltage_anomalies, pf_anomalies)
+            SELECT uid, device_id,
+                strftime('%Y-%m', timestamp) AS month,
+                SUM(CASE WHEN field LIKE 'readings.voltage.%' AND (value < 108 OR value > 132) THEN 1 ELSE 0 END),
+                SUM(CASE WHEN field LIKE 'readings.powerfactor.%' AND value < 0.90 THEN 1 ELSE 0 END)
+            FROM histlog
+            WHERE uid = ? AND device_id = ?
+            GROUP BY uid, device_id, strftime('%Y-%m', timestamp)
+        `).run(uid, deviceId);
+
+        const insField = db.prepare(`INSERT OR REPLACE INTO device_fields (uid, device_id, field) VALUES (?, ?, ?)`);
+        for (const [field] of fieldEntries) {
+            insField.run(uid, deviceId, field);
+        }
+
+        const insertWave = db.prepare(`
+            INSERT INTO wave_log (
+                uid, device_id, start_time, end_time, duration,
+                trigger_time, trigger_type, sample_rate, frequency,
+                rms_van, rms_vbn, rms_vcn, rms_ia, rms_ib, rms_ic,
+                samples_van, samples_vbn, samples_vcn, samples_ia, samples_ib, samples_ic
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+
+        const waveSpanMs = end.getTime() - start.getTime();
+        const numWaveEvents = 30 + Math.floor(Math.random() * 14);
+
+        for (let w = 0; w < numWaveEvents; w++) {
+            const sampleRate = DEMO_WAVE_SAMPLE_RATES[Math.floor(Math.random() * DEMO_WAVE_SAMPLE_RATES.length)];
+            const samplesPerCycle = sampleRate;
+            const triggerType = DEMO_WAVE_TRIGGER_TYPES[Math.floor(Math.random() * DEMO_WAVE_TRIGGER_TYPES.length)];
+            const voltageEventRoll = ['sag', 'swell', null, null][Math.floor(Math.random() * 4)] as
+                | 'sag'
+                | 'swell'
+                | null;
+
+            const atMs = start.getTime() + Math.random() * waveSpanMs;
+            const waveStart = new Date(atMs);
+            const durationMs = 50 + Math.random() * 450;
+            const waveEnd = addMilliseconds(waveStart, durationMs);
+            const triggerTime = addMilliseconds(waveStart, Math.random() * durationMs);
+
+            const totalSamples = samplesPerCycle * 2;
+            const third = Math.max(1, Math.floor(totalSamples / 3));
+            const eventStart = Math.floor(Math.random() * third);
+            const eventEnd = eventStart + Math.floor(10 + Math.random() * Math.max(1, third - 10));
+
+            const van = generateDemoWaveform(
+                samplesPerCycle,
+                DEMO_WAVE_FREQUENCY,
+                169.7,
+                0,
+                0.05,
+                voltageEventRoll,
+                eventStart,
+                eventEnd
+            );
+            const vbn = generateDemoWaveform(
+                samplesPerCycle,
+                DEMO_WAVE_FREQUENCY,
+                169.7,
+                -2.094,
+                0.05,
+                voltageEventRoll,
+                eventStart,
+                eventEnd
+            );
+            const vcn = generateDemoWaveform(
+                samplesPerCycle,
+                DEMO_WAVE_FREQUENCY,
+                169.7,
+                2.094,
+                0.05,
+                voltageEventRoll,
+                eventStart,
+                eventEnd
+            );
+            const ia = generateDemoWaveform(samplesPerCycle, DEMO_WAVE_FREQUENCY, 14.14, -0.3, 0.08, null, null, null);
+            const ib = generateDemoWaveform(samplesPerCycle, DEMO_WAVE_FREQUENCY, 14.14, -2.394, 0.08, null, null, null);
+            const ic = generateDemoWaveform(samplesPerCycle, DEMO_WAVE_FREQUENCY, 14.14, 1.794, 0.08, null, null, null);
+
+            insertWave.run(
+                uid,
+                deviceId,
+                formatSqliteLocalTimestamp(waveStart),
+                formatSqliteLocalTimestamp(waveEnd),
+                Math.round(durationMs * 100) / 100,
+                formatSqliteLocalTimestamp(triggerTime),
+                triggerType,
+                sampleRate,
+                DEMO_WAVE_FREQUENCY,
+                rmsOf(van),
+                rmsOf(vbn),
+                rmsOf(vcn),
+                rmsOf(ia),
+                rmsOf(ib),
+                rmsOf(ic),
+                samplesToJson(van),
+                samplesToJson(vbn),
+                samplesToJson(vcn),
+                samplesToJson(ia),
+                samplesToJson(ib),
+                samplesToJson(ic)
+            );
+        }
+    });
+
+    txn();
+    return { device_id: deviceId, name };
+}
+
+function deactivateAlertsReferencingDevice(uid: string, deviceId: string): void {
+    const deactivateAlert = db.prepare('UPDATE alerts SET active = 0 WHERE uid = ? AND id = ?');
+    const alertRows = db
+        .prepare('SELECT id, device_id FROM alerts WHERE uid = ? AND active = 1')
+        .all(uid) as { id: number; device_id: string }[];
+    for (const r of alertRows) {
+        const ids = r.device_id.split(',').map((s) => s.trim()).filter(Boolean);
+        if (ids.includes(deviceId)) deactivateAlert.run(uid, r.id);
+    }
+    const deactivateSmart = db.prepare('UPDATE smart_alerts SET active = 0 WHERE uid = ? AND id = ?');
+    const smartRows = db
+        .prepare('SELECT id, device_id FROM smart_alerts WHERE uid = ? AND active = 1')
+        .all(uid) as { id: number; device_id: string }[];
+    for (const r of smartRows) {
+        const ids = r.device_id.split(',').map((s) => s.trim()).filter(Boolean);
+        if (ids.includes(deviceId)) deactivateSmart.run(uid, r.id);
+    }
+}
+
+/**
+ * Remove a meter owned by `uid`. Deletes `devices`, `device_latest`, `device_fields`,
+ * `device_anomaly_summary`, `wave_log`, and `pq_log` for that uid/device; deactivates alerts
+ * that reference the device. Leaves `histlog` rows in place (bulk data; optional orphans for demo).
+ */
+export function deleteOwnedMeter(uid: string, deviceId: string): boolean {
+    const exists = db.prepare('SELECT 1 FROM devices WHERE uid = ? AND device_id = ?').get(uid, deviceId);
+    if (!exists) return false;
+
+    const txn = db.transaction(() => {
+        deactivateAlertsReferencingDevice(uid, deviceId);
+        db.prepare('DELETE FROM device_latest WHERE uid = ? AND device_id = ?').run(uid, deviceId);
+        db.prepare('DELETE FROM device_fields WHERE uid = ? AND device_id = ?').run(uid, deviceId);
+        db.prepare('DELETE FROM device_anomaly_summary WHERE uid = ? AND device_id = ?').run(uid, deviceId);
+        db.prepare('DELETE FROM wave_log WHERE uid = ? AND device_id = ?').run(uid, deviceId);
+        db.prepare('DELETE FROM pq_log WHERE uid = ? AND device_id = ?').run(uid, deviceId);
+        db.prepare('DELETE FROM devices WHERE uid = ? AND device_id = ?').run(uid, deviceId);
+    });
+    txn();
+    return true;
 }

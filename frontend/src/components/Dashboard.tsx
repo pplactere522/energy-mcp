@@ -9,7 +9,7 @@ const ResponsiveGridLayout = WidthProvider(Responsive);
 
 import {
     WelcomeWidget, FacilitySummaryWidget, DeviceHealthWidget,
-    EnergyCostWidget, QuickLinksWidget, ClockWidget, MapWidget
+    EnergyCostWidget, QuickLinksWidget, ClockWidget, MapWidget, ChatWidget
 } from './widgets/WidgetComponents';
 import AddWidgetModal from './widgets/AddWidgetModal';
 import {
@@ -34,6 +34,7 @@ function renderWidget(
         case 'device_health':    return <DeviceHealthWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
         case 'energy_cost':      return <EnergyCostWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
         case 'quick_links':      return <QuickLinksWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
+        case 'chat':             return <ChatWidget />;
         case 'clock':            return <ClockWidget />;
         case 'map':              return <MapWidget config={cfg} onConfigChange={onConfigChange} />;
         default:                 return <div className="text-gray-400 text-sm">Unknown widget: {widget.type}</div>;

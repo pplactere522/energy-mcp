@@ -23,6 +23,7 @@ import EnergyCost from './components/EnergyCost';
 import RequirePermission from './components/RequirePermission';
 import AdminUsers from './components/AdminUsers';
 import AdminFacilities from './components/AdminFacilities';
+import AdminDevices from './components/AdminDevices';
 import Dashboard from './components/Dashboard';
 import { AuthProvider } from './AuthContext';
 
@@ -224,6 +225,17 @@ export default function App() {
                             <ProtectedRoute>
                                 <RequirePermission permission="manage:facilities">
                                     <AdminFacilities />
+                                </RequirePermission>
+                            </ProtectedRoute>
+                        }
+                    />
+
+                    <Route
+                        path="/admin/devices"
+                        element={
+                            <ProtectedRoute>
+                                <RequirePermission permission="manage:system">
+                                    <AdminDevices />
                                 </RequirePermission>
                             </ProtectedRoute>
                         }

@@ -49,6 +49,13 @@ export const WIDGET_TEMPLATES: WidgetTemplate[] = [
         icon: '🔗',
     },
     {
+        type: 'chat',
+        label: 'Chat',
+        description: 'Chat interface for real-time communication.',
+        defaultSize: { w: 4, h: 3, minW: 3, minH: 2 },
+        icon: '💬',
+    },   
+    {
         type: 'clock',
         label: 'Clock & Date',
         description: 'Live clock and current date.',

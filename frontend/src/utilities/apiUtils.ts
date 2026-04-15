@@ -93,3 +93,11 @@ export interface AdminDevice {
     last_seen: string;
     facility_id: string | null;
 }
+
+/** Row from GET /devices (current user's meters) */
+export interface MyDeviceListItem {
+    device_id: string;
+    device_name: string | null;
+    last_seen: string;
+    facility_id: string | null;
+}

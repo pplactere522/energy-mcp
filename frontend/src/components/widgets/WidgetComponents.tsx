@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../AuthContext';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
+import { useChat } from '../../hooks/useChat';
+import ChatMessages from '../ChatMessages';
 
 // ─────────────────────────────────────────────
 // WelcomeWidget
@@ -439,6 +441,48 @@ export function ClockWidget() {
 }
 
 // ─────────────────────────────────────────────
+// ChatWidget
+// ─────────────────────────────────────────────
+export function ChatWidget() {
+    const { messages, input, setInput, loading, handleSend } = useChat();
+    
+    return (
+        <div className="bg-gray-800 border border-gray-700 rounded-xl shadow-xl h-full flex flex-col overflow-hidden">
+            <div className="bg-gray-700 border-b border-gray-600 px-4 py-3 flex items-center justify-between">
+                <h3 className="text-white font-semibold text-sm">💬 Energy Assistant</h3>
+                <span className="text-[11px] text-gray-300">{loading ? 'Thinking…' : 'Ready'}</span>
+            </div>
+
+            {/* Response / history area (shown ABOVE input) */}
+            <div className="flex-1 min-h-0 overflow-y-auto">
+                <ChatMessages messages={messages} loading={loading} compact={true} />
+            </div>
+
+            {/* Input */}
+            <div className="bg-gray-700 border-t border-gray-600 px-3 py-3">
+                <form onSubmit={handleSend} className="flex gap-2">
+                    <input
+                        type="text"
+                        value={input}
+                        onChange={e => setInput(e.target.value)}
+                        disabled={loading}
+                        placeholder="Ask..."
+                        className="flex-1 bg-gray-600 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+                    />
+                    <button
+                        type="submit"
+                        disabled={loading || !input.trim()}
+                        className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 text-white rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+                    >
+                        {loading ? '...' : 'Send'}
+                    </button>
+                </form>
+            </div>
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────
 // MapWidget
 // ─────────────────────────────────────────────
 export function MapWidget({ config, onConfigChange }: { config: any, onConfigChange?: (cfg: any) => void }) {
@@ -446,9 +490,11 @@ export function MapWidget({ config, onConfigChange }: { config: any, onConfigCha
 
     function LocationMarker() {
         useMapEvents({
-            click(e) {
-                setLocation(e.latlng);
-                onConfigChange?.({ ...config, location: e.latlng });
+            click(e: any) {
+                const ll = e?.latlng;
+                if (!ll) return;
+                setLocation(ll);
+                onConfigChange?.({ ...config, location: ll });
             },
         }); 
         return <Marker position={location} />;   
@@ -456,10 +502,13 @@ export function MapWidget({ config, onConfigChange }: { config: any, onConfigCha
 
     return (
         <div style={{ height: 250, width: '100%' }}>
-        <MapContainer center={location} zoom={13} style={{ height: '100%', width: '100%', borderRadius: 8 }}>
+        <MapContainer {...({ center: location } as any)} zoom={13} style={{ height: '100%', width: '100%', borderRadius: 8 }}>
             <TileLayer
-            attribution='&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors'
-            url='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+                {...({
+                    attribution:
+                        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                } as any)}
+                url='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
             />
             <LocationMarker />
         </MapContainer>
