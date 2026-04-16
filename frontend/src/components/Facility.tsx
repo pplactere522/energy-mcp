@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getFacilityData, getDeviceReadings, fetchFacilitySummary, fetchFacilityInsights, fetchDeviceHealthScores, updateMainFacility } from '../api';
+import { getFacilityData, getDeviceReadings, fetchFacilitySummary, fetchFacilityInsights, fetchDeviceHealthScores, updateMainFacility, updateFacilityRatePerKwh } from '../api';
 import ChatWindow from './ChatWindow.tsx';
 import type { Device, ReadingsResponse } from '../utilities/DeviceData.ts';
 import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
@@ -11,6 +11,7 @@ import { MapWidget } from './widgets/WidgetComponents.tsx';
 interface FacilityGroup {
     facility_id: string;
     name: string;
+    ratePerKwh: number;
     devices: Device[];
 }
 
@@ -126,6 +127,8 @@ export default function Facility() {
     const [healthLoading, setHealthLoading] = useState(false);
     const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(null);
     const [savingMainFacility, setSavingMainFacility] = useState(false);
+    const [savingRate, setSavingRate] = useState(false);
+    const [rateDraft, setRateDraft] = useState<number>(0.12);
     const [coordinates, setCoordinates] = useState(facility?.coordinates || { lat: 0, lng: 0 });   
 
     async function loadHealthScores() {
@@ -183,6 +186,11 @@ export default function Facility() {
 
         loadFacility();
     }, []);
+
+    useEffect(() => {
+        const f = facility?.facilities.find(x => x.facility_id === selectedFacilityId);
+        if (f) setRateDraft(Number.isFinite(f.ratePerKwh) ? f.ratePerKwh : 0.12);
+    }, [facility, selectedFacilityId]);
 
     function getStatusColor(status: string): string {
         switch (status.toLowerCase()) {
@@ -426,6 +434,44 @@ export default function Facility() {
                                 {savingMainFacility ? 'Saving...' : 'Make this my main facility'}
                             </button>
                         )}
+
+                        <div className="hidden lg:flex items-center gap-2 ml-2">
+                            <span className="text-gray-400 text-sm">Rate:</span>
+                            <span className="text-gray-400 text-sm">$</span>
+                            <input
+                                type="number"
+                                min={0.01}
+                                max={10}
+                                step={0.01}
+                                value={rateDraft}
+                                onChange={(e) => setRateDraft(parseFloat(e.target.value))}
+                                className="bg-gray-700 text-white rounded px-3 py-1 text-sm w-24 border border-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                            />
+                            <span className="text-gray-500 text-xs">/kWh</span>
+                            <button
+                                onClick={async () => {
+                                    if (!selectedFacilityId) return;
+                                    setSavingRate(true);
+                                    setError('');
+                                    try {
+                                        await updateFacilityRatePerKwh(selectedFacilityId, rateDraft);
+                                        setFacility(prev => prev ? ({
+                                            ...prev,
+                                            facilities: prev.facilities.map(f => f.facility_id === selectedFacilityId ? { ...f, ratePerKwh: rateDraft } : f)
+                                        }) : prev);
+                                    } catch (err) {
+                                        console.error(err);
+                                        setError('Failed to update facility rate');
+                                    } finally {
+                                        setSavingRate(false);
+                                    }
+                                }}
+                                disabled={!selectedFacilityId || savingRate}
+                                className="text-xs bg-gray-700 hover:bg-gray-600 disabled:opacity-60 text-white px-3 py-1 rounded transition-colors border border-gray-600"
+                            >
+                                {savingRate ? 'Saving...' : 'Save rate'}
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>                            

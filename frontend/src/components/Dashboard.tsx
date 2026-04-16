@@ -9,7 +9,7 @@ const ResponsiveGridLayout = WidthProvider(Responsive);
 
 import {
     WelcomeWidget, FacilitySummaryWidget, DeviceHealthWidget,
-    EnergyCostWidget, QuickLinksWidget, ClockWidget, MapWidget, ChatWidget, DeviceWidget
+    QuickLinksWidget, ClockWidget, MapWidget, ChatWidget, ChatA2AWidget, DeviceWidget
 } from './widgets/WidgetComponents';
 import AddWidgetModal from './widgets/AddWidgetModal';
 import {
@@ -33,9 +33,9 @@ function renderWidget(
         case 'facility_summary': return <FacilitySummaryWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
         case 'device':           return <DeviceWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
         case 'device_health':    return <DeviceHealthWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
-        case 'energy_cost':      return <EnergyCostWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
         case 'quick_links':      return <QuickLinksWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
         case 'chat':             return <ChatWidget />;
+        case 'chat_a2a':          return <ChatA2AWidget />;
         case 'clock':            return <ClockWidget />;
         case 'map':              return <MapWidget config={cfg} onConfigChange={onConfigChange} />;
         default:                 return <div className="text-gray-400 text-sm">Unknown widget: {widget.type}</div>;
@@ -45,7 +45,7 @@ function renderWidget(
 // ─────────────────────────────────────────────
 // Widget card wrapper
 // ─────────────────────────────────────────────
-const CONFIGURABLE_WIDGET_TYPES = new Set(['facility_summary', 'device', 'device_health', 'energy_cost', 'quick_links', 'map']);
+const CONFIGURABLE_WIDGET_TYPES = new Set(['facility_summary', 'device', 'device_health', 'quick_links', 'map']);
 
 interface WidgetCardProps {
     widget: WidgetInstance;

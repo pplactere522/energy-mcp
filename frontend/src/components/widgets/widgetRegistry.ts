@@ -42,14 +42,6 @@ export const WIDGET_TEMPLATES: WidgetTemplate[] = [
         icon: '❤️',
     },
     {
-        type: 'energy_cost',
-        label: 'Energy Cost',
-        description: 'Current energy cost estimate and savings potential.',
-        defaultSize: { w: 4, h: 3, minW: 3, minH: 2 },
-        defaultConfig: { reduction: 10, hours: 24, rate: 0.12 },
-        icon: '⚡',
-    },
-    {
         type: 'quick_links',
         label: 'Quick Links',
         description: 'Shortcut navigation links to frequently used pages.',
@@ -62,7 +54,14 @@ export const WIDGET_TEMPLATES: WidgetTemplate[] = [
         description: 'Chat interface for real-time communication.',
         defaultSize: { w: 4, h: 3, minW: 3, minH: 2 },
         icon: '💬',
-    },   
+    },
+    {
+        type: 'chat_a2a',
+        label: 'A2A Chat',
+        description: 'Agent-to-Agent chat interface for energy analysis and advice.',
+        defaultSize: { w: 5, h: 4, minW: 4, minH: 3 },
+        icon: '🤖',
+    },
     {
         type: 'clock',
         label: 'Clock & Date',

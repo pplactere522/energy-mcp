@@ -72,6 +72,7 @@ export default function Layout({ children }: LayoutProps): JSX.Element {
                 {/* Bottom - settings + logout */}
                 <div className="p-3 border-t border-gray-800 space-y-1">
                     {canChat && <SidebarNavLink to="/chat" label="💬 Chat" />}
+                    {canChat && <SidebarNavLink to="/chat-a2a" label="🤖 ChatAgents" />}
 
                     <SidebarNavLink to="/settings" label="⚙️ Settings" />
                     {hasPermission('manage:users') && <SidebarNavLink to="/admin/users" label="👥 Users" />}

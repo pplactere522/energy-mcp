@@ -186,6 +186,27 @@ export async function* streamChat(message: string, history: any[], context: any)
     }
 }
 
+export async function sendA2AChat(message: string): Promise<{ result: { parts: { type: string; text: string }[] } }> {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const response = await apiFetch(`${API_URL}/api/energy-chat`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ message })
+    });
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error ?? 'A2A chat request failed');
+    }
+
+    return await response.json();
+}
+
 export function getDownloadUrl(url: string): string {
     const token = getToken();
     return token ? `${url}?token=${token}` : url;
@@ -327,13 +348,30 @@ export async function fetchDeviceHealthScores(): Promise<{ scores: DeviceHealthS
 export async function fetchEnergyCost(
     reduction: number,
     hours: number,
-    rate: number
+    facilityId?: string | null
 ): Promise<EnergyCostResult> {
+    const facilityParam = facilityId ? `&facility_id=${encodeURIComponent(facilityId)}` : '';
     const res = await apiFetch(
-        `${API_URL}/energy/cost?reduction=${reduction}&hours=${hours}&rate=${rate}`,
+        `${API_URL}/energy/cost?reduction=${reduction}&hours=${hours}${facilityParam}`,
         { headers: { Authorization: `Bearer ${getToken()}` } }
     );
     if (!res.ok) throw new Error('Failed to fetch energy cost analysis');
+    return res.json();
+}
+
+export async function updateFacilityRatePerKwh(facilityId: string, ratePerKwh: number): Promise<{ ratePerKwh: number }> {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const res = await apiFetch(`${API_URL}/facility/${encodeURIComponent(facilityId)}/rate`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ratePerKwh }),
+    });
+    if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error ?? 'Failed to update facility rate');
+    }
     return res.json();
 }
 

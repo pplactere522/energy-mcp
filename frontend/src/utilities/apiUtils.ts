@@ -20,6 +20,7 @@ export interface EnergyCostResult {
   reduction: number;
   hours: number;
   rate: number;
+  facility_id?: string;
   totalCurrentCost: number;
   totalProjectedCost: number;
   totalSaving: number;
@@ -84,6 +85,7 @@ export interface FacilityRecord {
     facility_id: string;
     uid: string;
     name: string;
+    rate_per_kwh: number;
     created_at: string;
 }
 

@@ -106,6 +106,7 @@ energy-mcp/
 │       │   ├── Facility.tsx         ← Facility overview with device cards
 │       │   ├── Device.tsx           ← Single device detail (sparklines, waveform)
 │       │   ├── Chat.tsx             ← Full-page chat with AI assistant
+│       │   ├── ChatA2A.tsx          ← Agent-to-Agent chat interface
 │       │   ├── ChatWindow.tsx       ← Floating chat widget (used on most pages)
 │       │   ├── ChatMessages.tsx     ← Message rendering, chart embeds, download links
 │       │   ├── ChatHistory.tsx      ← Browse past chat sessions (localStorage)
@@ -133,6 +134,11 @@ energy-mcp/
 │           ├── apiUtils.ts          ← Shared TypeScript interfaces for API responses
 │           ├── DeviceData.tsx       ← Device/Reading type definitions
 │           └── SparkUtils.ts        ← formatReading(), formatReadingWithUnit()
+├── energy_a2a/                      ← Agent-to-Agent (A2A) Python agents
+│   ├── orchestrator.py              ← Orchestrator agent (port 8001)
+│   ├── usage_agent.py               ← Usage Analyst agent (port 8002)
+│   ├── cost_agent.py                ← Cost Advisor agent (port 8003)
+│   └── requirements.txt             ← Python dependencies (flask, openai, requests)
 ├── rag_docs/                        ← Source PDF/DOCX files for RAG ingestion
 ├── logs/                            ← Root-level log folder (symlink / alt location)
 ├── python_project/                  ← Standalone Gradio/CLI test scripts
@@ -245,6 +251,7 @@ CREATE TABLE facilities (
     facility_id TEXT NOT NULL UNIQUE,   -- UUID
     uid         TEXT NOT NULL,           -- owner user id
     name        TEXT NOT NULL,
+    rate_per_kwh REAL NOT NULL DEFAULT 0.12,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 ```
@@ -513,12 +520,13 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 | GET | `/facility/insights` | ✓ | AI-generated facility insights (OpenAI call) |
 | GET | `/facility/health` | ✓ | AI health scores for all devices |
 | GET | `/compare` | ✓ | `?deviceIds=...&field=...&hours=...` — multi-device compare data |
-| GET | `/energycost` | `read:billing` | `?reduction=...&hours=...&rate=...` — savings analysis |
+| GET | `/energy/cost` | `read:billing` | `?reduction=...&hours=...&facility_id=...` — savings analysis for a facility (defaults to main facility if omitted) |
 
 ### Chat
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/chat` | `run:chat` | Streaming chat (SSE text/event-stream); body: `{ message, history, context }` |
+| POST | `/api/energy-chat` | `run:chat` | Agent-to-Agent chat (non-streaming); body: `{ message }` — forwards to orchestrator agent on port 8000 |
 
 ### Settings / Digest
 | Method | Path | Auth | Description |
@@ -667,7 +675,215 @@ Shared RBAC utility. `require_permission(arguments, permission)`:
 
 ---
 
-## 10. Scheduler & Notifications
+## 10. Agent-to-Agent (A2A) Architecture
+
+The Energy MCP project includes an **Agent-to-Agent (A2A)** subsystem that provides specialized energy analysis and cost advice through a multi-agent architecture. This feature runs independently of the MCP servers and offers an alternative chat interface.
+
+### Architecture Overview
+
+The A2A system consists of three autonomous HTTP-based agents:
+
+```
+┌─────────────────────────────────────────────┐
+│  Frontend: ChatA2A.tsx                       │
+│  - Template questions                        │
+│  - Message UI                                │
+└────────────────┬────────────────────────────┘
+                 │ HTTP POST /api/energy-chat
+┌────────────────▼────────────────────────────┐
+│  Backend: index.ts                           │
+│  - POST /api/energy-chat endpoint            │
+│  - Forwards to orchestrator                  │
+└────────────────┬────────────────────────────┘
+                 │ HTTP POST localhost:8001/tasks/send
+┌────────────────▼────────────────────────────┐
+│  Orchestrator Agent (port 8001)              │
+│  - Routes questions to specialist agents     │
+│  - Synthesizes unified response              │
+└──┬───────────────────────────────────────┬──┘
+   │                                       │
+   │ HTTP                                  │ HTTP
+   ▼                                       ▼
+┌──────────────────────┐   ┌──────────────────────┐
+│  Usage Analyst Agent │   │  Cost Advisor Agent  │
+│  (port 8002)         │   │  (port 8003)         │
+│  - Energy patterns   │   │  - Cost savings      │
+│  - Peak usage        │   │  - Rate optimization │
+│  - Consumption trends│   │  - Financial advice  │
+└──────────────────────┘   └──────────────────────┘
+```
+
+### Python Agents (Flask + OpenAI)
+
+Location: `energy-mcp/energy_a2a/`
+
+#### 1. Usage Analyst Agent (`usage_agent.py`)
+- **Port:** 8002
+- **Purpose:** Analyzes energy consumption patterns, peak usage times, and trends
+- **Model:** `gpt-4o-mini`
+- **Agent Card:** Available at `http://localhost:8001/.well-known/agent.json`
+- **Endpoint:** POST `/tasks/send` — accepts A2A task payload
+- **System Prompt:** "You are an energy usage analyst. Analyze the user's question and provide insights about energy consumption patterns, peak usage times, and trends. Be concise and practical."
+
+#### 2. Cost Advisor Agent (`cost_agent.py`)
+- **Port:** 8003
+- **Purpose:** Provides cost-saving recommendations and financial insights
+- **Model:** `gpt-4o-mini`
+- **Agent Card:** Available at `http://localhost:8002/.well-known/agent.json`
+- **Endpoint:** POST `/tasks/send` — accepts A2A task payload
+- **System Prompt:** "You are an energy cost advisor. Analyze the user's question and provide actionable cost-saving recommendations, rate optimization strategies, and financial insights related to energy usage. Be concise and practical."
+
+#### 3. Orchestrator Agent (`orchestrator.py`)
+- **Port:** 8001 (note: different from main backend port)
+- **Purpose:** Routes user questions to appropriate specialist agents and synthesizes responses
+- **Model:** `gpt-4o-mini`
+    - **Agent Card:** Available at `http://localhost:8001/.well-known/agent.json`
+    - **Endpoint:** POST `/tasks/send` — accepts A2A task payload
+- **Routing Strategy:** Uses LLM to determine which specialist(s) to call based on question content
+- **Response Synthesis:** Combines specialist outputs into a unified, coherent answer
+
+**Routing Logic:**
+1. Sends question to LLM with routing prompt
+2. LLM returns JSON: `{"usage": true/false, "cost": true/false}`
+3. Calls appropriate specialist agent(s) via HTTP
+4. Gathers responses and sends to LLM for synthesis
+5. Returns unified response to backend
+
+### Backend Integration (`backend/src/index.ts`)
+
+**Endpoint:** POST `/api/energy-chat`
+
+- **Auth:** Requires `run:chat` permission
+- **Request Body:** `{ message: string }`
+- **Response:** `{ result: { parts: [{ type: "text", text: string }] } }`
+- **Dependencies:** `node-fetch`, `uuid`
+
+Implementation:
+```typescript
+app.post('/api/energy-chat', { preHandler: [authenticate, requirePermission('run:chat')] }, async (request, reply) => {
+    const { message } = request.body;
+    const orchestratorUrl = 'http://localhost:8001/tasks/send';
+    const payload = {
+        id: uuidv4(),
+        message: { parts: [{ type: 'text', text: message }] }
+    };
+    const response = await fetch(orchestratorUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await response.json();
+    return reply.send({ result: data.result });
+});
+```
+
+### Frontend Integration (`frontend/src/components/ChatA2A.tsx`)
+
+**Route:** `/chat-a2a`
+
+**Features:**
+- Template questions for quick starts:
+  - "How can I reduce my energy bill by 10%?"
+  - "What are my peak usage hours this month?"
+  - "Analyze my energy consumption patterns for the last 30 days"
+  - "How does my current usage compare to last month?"
+  - "What cost-saving strategies would you recommend?"
+  - "Show me trends in my energy usage over the past 90 days"
+- Message history display
+- Loading state: "Consulting specialist agents..."
+- Non-streaming response (returns complete answer at once)
+
+**API Function (`api.ts`):**
+```typescript
+export async function sendA2AChat(message: string): Promise<{ result: { parts: { type: string; text: string }[] } }> {
+    const response = await apiFetch(`${API_URL}/api/energy-chat`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ message })
+    });
+    return await response.json();
+}
+```
+
+### Running the A2A System
+
+1. **Start all three agents** (from project root):
+    ```bash
+    python energy-mcp/energy_a2a/usage_agent.py      # → http://localhost:8002
+    python energy-mcp/energy_a2a/cost_agent.py       # → http://localhost:8003
+    python energy-mcp/energy_a2a/orchestrator.py     # → http://localhost:8001
+    ```
+
+2. **Start backend** (agents must be running first):
+   ```bash
+   cd energy-mcp/backend
+   npm run dev
+   ```
+
+3. **Access via frontend:**
+   - Navigate to `/chat-a2a` in the UI
+   - Click template questions or type custom questions
+   - Orchestrator routes to appropriate specialists and returns synthesized response
+
+### A2A Protocol
+
+Each agent exposes:
+- **Agent Card:** GET `/.well-known/agent.json` — metadata about the agent
+- **Task Endpoint:** POST `/tasks/send` — accepts task payload
+
+**Task Payload Format:**
+```json
+{
+    "id": "unique-task-id",
+    "message": {
+        "parts": [
+            { "type": "text", "text": "user question here" }
+        ]
+    }
+}
+```
+
+**Task Response Format:**
+```json
+{
+    "id": "unique-task-id",
+    "status": { "state": "completed" },
+    "result": {
+        "parts": [
+            { "type": "text", "text": "agent response here" }
+        ]
+    }
+}
+```
+
+### Dependencies
+
+**Python agents:**
+- `flask` — HTTP server
+- `openai` — LLM client
+- `requests` — HTTP client (orchestrator → specialists)
+
+**Backend:**
+- `node-fetch` — HTTP client
+- `uuid` — Task ID generation
+
+### Differences from MCP Chat
+
+| Feature | MCP Chat | A2A Chat |
+|---|---|---|
+| **Architecture** | Stdio-based MCP servers | HTTP-based Flask agents |
+| **Streaming** | SSE streaming | Non-streaming (complete response) |
+| **Tools** | Database queries, charts, reports | Conversational analysis only |
+| **Agents** | Single assistant with tools | Multi-agent (usage analyst + cost advisor) |
+| **Routing** | Model decides tool calls | Orchestrator routes to specialists |
+| **Use Case** | Technical data queries | High-level analysis and advice |
+
+---
+
+## 11. Scheduler & Notifications
 
 ### Scheduler (`scheduler.ts`)
 
@@ -704,7 +920,7 @@ Twilio client (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`)
 
 ---
 
-## 11. Frontend Architecture
+## 12. Frontend Architecture
 
 ## 11a. Configurable Dashboard (Widgets)
 
@@ -736,7 +952,7 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 ### Frontend
 - **Component:** `Dashboard.tsx` (uses `react-grid-layout`)
 - **Widget registry:** `components/widgets/widgetRegistry.ts` defines all available widget templates and their default config/size.
-- **Widget components:** Each widget (e.g., Welcome, Facility Summary, Device Health, Energy Cost, Quick Links, Clock) is a React component in `components/widgets/WidgetComponents.tsx`.
+- **Widget components:** Each widget (e.g., Welcome, Facility Summary, Device Summary, Device Health, Quick Links, Clock) is a React component in `components/widgets/WidgetComponents.tsx`.
 - **Add widget modal:** Users can add widgets from a template library. Already-added widgets are marked as such.
 - **Edit mode:** Users can toggle edit mode to rearrange, resize, add, or remove widgets. Layout is auto-saved (debounced) to the backend.
 - **Reset:** Users can reset to the default widget layout at any time.
@@ -778,6 +994,7 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 | `/facility` | `Facility` | authenticated |
 | `/device/:deviceId` | `Device` | authenticated |
 | `/chat` | `Chat` | `run:chat` |
+| `/chat-a2a` | `ChatA2A` | `run:chat` |
 | `/chathistory` | `ChatHistory` | authenticated |
 | `/emailhistory` | `EmailHistory` | authenticated |
 | `/billing` | `Billing` | `read:billing` |
@@ -802,7 +1019,7 @@ Left sidebar (Tailwind dark theme — `gray-900/950`) shows nav links conditiona
 - Energy Cost, Billing, Scheduler — `read:billing` / `read:scheduler`
 - Reports group (Report, C-Suite, Billing) — `run:reports` / `read:billing`
 - History group (Chat History, Email History)
-- Chat, Settings, Users, Facilities (`manage:facilities`), **Devices** (`manage:system`, super-admin demo meters page), Logout (bottom)
+- Chat, ChatAgents (A2A), Settings, Users, Facilities (`manage:facilities`), **Devices** (`manage:system`, super-admin demo meters page), Logout (bottom)
 
 ### Auth Context (`AuthContext.tsx`)
 Stores `{ username, uid, role, permissions }` in React state AND `localStorage`. Restores on page refresh. Provides `login()`, `logout()`, `hasPermission(permission)`.
@@ -819,7 +1036,7 @@ Stores `{ username, uid, role, permissions }` in React state AND `localStorage`.
 - **Sparklines**: `GET /device/:id/readings` → 24h arrays → rendered as inline SVG polylines in `Facility.tsx` and `Device.tsx`
 - **Compare**: `GET /compare?deviceIds=...&field=...&hours=...` → Recharts `LineChart` with one line per device
 - **Health**: `GET /facility/health` → `{ scores: [{ device, score, reason }] }` → `HealthBadge` + explanation
-- **Energy Cost**: `GET /energycost?reduction=...&hours=...&rate=...` → breakdown by device
+- **Energy Cost**: `GET /energy/cost?reduction=...&hours=...&facility_id=...` → breakdown by device for a facility; rate is resolved from the facility’s `rate_per_kwh` (defaults to the user’s main facility if `facility_id` omitted)
 - **Waveform**: `GET /device/:id/waveform/:waveId` → sample arrays → SVG polyline chart rendered in browser
 
 ### Token Storage
@@ -827,7 +1044,7 @@ JWT stored in `localStorage` and module-level variable. `api.ts` exports `setTok
 
 ---
 
-## 12. Seeding the Database
+## 13. Seeding the Database
 
 ### `seed_utils.py`
 Defines fixture data:
@@ -853,7 +1070,7 @@ Reads PDF/DOCX files from `rag_docs/`, splits into 1000-char chunks with 100-cha
 
 ---
 
-## 13. Logging
+## 14. Logging
 
 ### Winston (TypeScript backend)
 - `consoleLogger` — INFO level, colorized, console only
@@ -865,7 +1082,7 @@ Reads PDF/DOCX files from `rag_docs/`, splits into 1000-char chunks with 100-cha
 
 ---
 
-## 14. Setup & Run Instructions
+## 15. Setup & Run Instructions
 
 ### Prerequisites
 - Node.js 18+
@@ -883,6 +1100,9 @@ venv\Scripts\activate       # Windows
 
 # 2. Install Python dependencies
 pip install mcp openai anthropic chromadb sentence-transformers pypdf python-docx pyjwt bcrypt gradio matplotlib numpy
+
+# 2a. Install A2A agent dependencies (optional, for /chat-a2a feature)
+pip install flask requests
 
 # 3. Seed the database
 cd backend/db
@@ -910,6 +1130,7 @@ npm install
 # Terminal 1 — Fastify backend (spawns Python MCP servers automatically)
 cd energy-mcp/backend
 npm run dev
+# → http://localhost:8000
 
 # Terminal 2 — Frontend dev server
 cd energy-mcp/frontend
@@ -918,6 +1139,30 @@ npm run dev
 ```
 
 The backend (`npm run dev`) uses `tsx watch` and auto-starts both Python MCP servers (`server_db.py`, `server_rag.py`) as child processes via `StdioClientTransport`.
+
+### Running with A2A Agents (Optional)
+
+To enable the Agent-to-Agent chat feature (`/chat-a2a`), start the three Flask agents in separate terminals:
+
+```bash
+# Terminal 3 — Usage Analyst Agent
+cd energy-mcp/energy_a2a
+python usage_agent.py
+# → http://localhost:8002
+
+# Terminal 4 — Cost Advisor Agent
+python cost_agent.py
+# → http://localhost:8003
+
+# Terminal 5 — Orchestrator Agent
+python orchestrator.py
+# → http://localhost:8001
+```
+
+
+**Note:** The orchestrator now runs on port 8001, which is different from the main backend server. Ensure the backend's `/api/energy-chat` endpoint is configured to forward requests to `http://localhost:8001/tasks/send`.
+
+If A2A agents are not running, the `/chat-a2a` page will return an error when attempting to send messages.
 
 ### Default Users (after seeding)
 | Username | Password | Role |
@@ -929,7 +1174,7 @@ The backend (`npm run dev`) uses `tsx watch` and auto-starts both Python MCP ser
 
 ---
 
-## 15. Key Design Decisions
+## 16. Key Design Decisions
 
 1. **MCP over direct DB calls from AI** — The AI never accesses the database directly. All data access is gated through typed MCP tools with explicit `_auth_token` RBAC enforcement, preventing privilege escalation even if the LLM is manipulated.
 

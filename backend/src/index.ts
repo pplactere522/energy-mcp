@@ -19,15 +19,17 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog,
     createResetToken, getResetToken, deleteResetToken, updateUserPassword,
     getFacilities, getFacilityById, createFacility, renameFacility, deleteFacility,
-    assignDeviceToFacility, getAllDevicesForUser, setMainFacility,
+    assignDeviceToFacility, getAllDevicesForUser, setMainFacility, getDevicesForFacility,
     getDashboardLayout, upsertDashboardLayout,
-    getFacilityStatsById, createDemoDeviceWithSeed, deleteOwnedMeter } from './db.js';
+    getFacilityStatsById, createDemoDeviceWithSeed, deleteOwnedMeter,
+    updateFacilityRatePerKwh, getDeviceWattReadingsForFacility } from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { Scheduler } from './scheduler.js';
+import { v4 as uuidv4 } from 'uuid';
 
 dotenv.config();
 
@@ -115,6 +117,7 @@ app.addHook('onReady', async () => {
 // ─────────────────────────────────────────────
 // Routes
 // ─────────────────────────────────────────────
+
 // POST /auth/login
 app.post('/auth/login', async (request, reply) => {
     const { username, password } = request.body as { username: string; password: string };
@@ -363,6 +366,7 @@ app.get('/facility', { preHandler: [authenticate, requirePermission('read:facili
     const facilitiesWithDevices = facilities.map(f => ({
         facility_id: f.facility_id,
         name: f.name,
+        ratePerKwh: f.rate_per_kwh,
         devices: facilityMap[f.facility_id] ?? [],
     }));
 
@@ -395,6 +399,28 @@ app.put('/facility/main', { preHandler: [authenticate, requirePermission('read:f
 
     setMainFacility(user.uid, facility_id);
     return reply.send({ message: 'Main facility updated', main_facility_id: facility_id });
+});
+
+app.put('/facility/:facilityId/rate', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
+    const user = request.user as { uid: string };
+    const { facilityId } = request.params as { facilityId: string };
+    const { ratePerKwh } = request.body as { ratePerKwh?: number };
+
+    if (!user) return reply.status(401).send({ error: 'Invalid credentials' });
+    if (!facilityId) return reply.status(400).send({ error: 'facilityId required' });
+
+    const rate = typeof ratePerKwh === 'number' ? ratePerKwh : NaN;
+    if (!Number.isFinite(rate) || rate <= 0 || rate > 10) {
+        return reply.status(400).send({ error: 'ratePerKwh must be a number between 0 and 10' });
+    }
+
+    const facility = getFacilityById(facilityId);
+    if (!facility || facility.uid !== user.uid) {
+        return reply.status(404).send({ error: 'Facility not found' });
+    }
+
+    updateFacilityRatePerKwh(user.uid, facilityId, rate);
+    return reply.send({ message: 'Facility rate updated', facility_id: facilityId, ratePerKwh: rate });
 });
 
 app.get('/facility/summary', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
@@ -625,18 +651,31 @@ app.get('/energy/cost', { preHandler: [authenticate, requirePermission('read:bil
 
     if (!user) return reply.status(401).send({ error: 'Invalid credentials' });  
 
-    const { reduction, hours, rate } = request.query as {
+    const { reduction, hours, facility_id } = request.query as {
         reduction?: string;
         hours?: string;
-        rate?: string;
+        facility_id?: string;
     };
     
     const reductionPct = parseFloat(reduction ?? '10') / 100;
     const hoursNum = parseInt(hours ?? '720', 10); // default 30 days
-    const ratePerKwh = parseFloat(rate ?? '0.12');
+    const userData = getUserById(user.uid);
 
-    const readings = getDeviceWattReadings(user.uid);
-    const devices = getFacilityDevices(user.uid) as { device_id: string; device_name: string }[];
+    const requestedFacilityId = (facility_id ?? '').trim();
+    const resolvedFacilityId = requestedFacilityId || (userData?.main_facility_id ?? '');
+    if (!resolvedFacilityId) {
+        return reply.status(400).send({ error: 'No facility selected and no main facility is set. Please configure a main facility.' });
+    }
+
+    const facility = getFacilityById(resolvedFacilityId);
+    if (!facility || facility.uid !== user.uid) {
+        return reply.status(404).send({ error: 'Facility not found' });
+    }
+
+    const ratePerKwh = facility.rate_per_kwh;
+
+    const readings = getDeviceWattReadingsForFacility(user.uid, resolvedFacilityId);
+    const devices = getDevicesForFacility(user.uid, resolvedFacilityId) as { device_id: string; device_name: string }[];
 
     const nameMap: Record<string, string> = {};
     for (const d of devices) {
@@ -687,6 +726,7 @@ app.get('/energy/cost', { preHandler: [authenticate, requirePermission('read:bil
         reduction: reductionPct * 100,
         hours: hoursNum,
         rate: ratePerKwh,
+        facility_id: resolvedFacilityId,
         totalCurrentCost: Math.round(totalCurrentCost * 100) / 100,
         totalProjectedCost: Math.round(totalProjectedCost * 100) / 100,
         totalSaving: Math.round(totalSaving * 100) / 100,        
@@ -1017,6 +1057,39 @@ app.post('/dashboard/layout', { preHandler: [authenticate] }, async (request, re
     if (!Array.isArray(layout)) return reply.status(400).send({ error: 'layout must be an array' });
     upsertDashboardLayout(user.uid, JSON.stringify(layout));
     return reply.send({ message: 'Layout saved' });
+});
+
+// POST /api/energy-chat — forwards chat to orchestrator agent
+app.post('/api/energy-chat', { preHandler: [authenticate, requirePermission('run:chat')] }, async (request, reply) => {
+    const user = request.user as { username: string; uid: string };
+    const { message } = request.body as { message: string };
+    if (!message) return reply.status(400).send({ error: 'Message is required' });
+
+    try {
+        const orchestratorUrl = 'http://localhost:8001/tasks/send';
+        const payload = {
+            id: uuidv4(),
+            message: {
+                parts: [
+                    { type: 'text', text: message }
+                ]
+            }
+        };
+        const response = await fetch(orchestratorUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        if (!response.ok) {
+            const text = await response.text();
+            return reply.status(502).send({ error: 'Orchestrator error', details: text });
+        }
+        const data = await response.json() as { result: { parts: { type: string; text: string }[] } };
+        return reply.send({ result: data.result });
+    } catch (err) {
+        console.error('Energy chat error:', err);
+        return reply.status(500).send({ error: 'Failed to contact orchestrator agent' });
+    }
 });
 
 // ─────────────────────────────────────────────

@@ -199,9 +199,15 @@ function initFacilitiesTable() {
             facility_id TEXT NOT NULL UNIQUE,
             uid         TEXT NOT NULL,
             name        TEXT NOT NULL,
+            rate_per_kwh REAL NOT NULL DEFAULT 0.12,
             created_at  TEXT NOT NULL DEFAULT (datetime('now'))
         )
     `);
+    // Migrate facilities table to add rate_per_kwh column if not present
+    const facilityCols = (db.prepare(`PRAGMA table_info(facilities)`).all() as { name: string }[]).map(c => c.name);
+    if (facilityCols.length > 0 && !facilityCols.includes('rate_per_kwh')) {
+        db.exec(`ALTER TABLE facilities ADD COLUMN rate_per_kwh REAL NOT NULL DEFAULT 0.12`);
+    }
     // Migrate devices table to add facility_id column if not present
     const deviceCols = (db.prepare(`PRAGMA table_info(devices)`).all() as { name: string }[]).map(c => c.name);
     if (deviceCols.length > 0 && !deviceCols.includes('facility_id')) {
@@ -211,7 +217,7 @@ function initFacilitiesTable() {
 
 export function getFacilities(uid: string): Facility[] {
     return db.prepare(`
-        SELECT id, facility_id, uid, name, created_at
+        SELECT id, facility_id, uid, name, rate_per_kwh, created_at
         FROM facilities
         WHERE uid = ?
         ORDER BY name
@@ -220,13 +226,13 @@ export function getFacilities(uid: string): Facility[] {
 
 export function getFacilityById(facilityId: string): Facility | undefined {
     return db.prepare(`
-        SELECT id, facility_id, uid, name, created_at FROM facilities WHERE facility_id = ?
+        SELECT id, facility_id, uid, name, rate_per_kwh, created_at FROM facilities WHERE facility_id = ?
     `).get(facilityId) as Facility | undefined;
 }
 
 export function createFacility(uid: string, facilityId: string, name: string): void {
     db.prepare(`
-        INSERT INTO facilities (facility_id, uid, name) VALUES (?, ?, ?)
+        INSERT INTO facilities (facility_id, uid, name, rate_per_kwh) VALUES (?, ?, ?, 0.12)
     `).run(facilityId, uid, name);
 }
 
@@ -247,8 +253,34 @@ export function setMainFacility(uid: string, facilityId: string | null): void {
     db.prepare(`UPDATE users SET main_facility_id = ? WHERE uid = ?`).run(facilityId, uid);
 }
 
+export function updateFacilityRatePerKwh(uid: string, facilityId: string, ratePerKwh: number): void {
+    db.prepare(`
+        UPDATE facilities
+        SET rate_per_kwh = ?
+        WHERE uid = ? AND facility_id = ?
+    `).run(ratePerKwh, uid, facilityId);
+}
+
 export function assignDeviceToFacility(uid: string, deviceId: string, facilityId: string | null): void {
     db.prepare(`UPDATE devices SET facility_id = ? WHERE uid = ? AND device_id = ?`).run(facilityId, uid, deviceId);
+}
+
+export function getDeviceWattReadingsForFacility(uid: string, facilityId: string): {
+  device_id: string;
+  avg_watts: number;
+  last_seen: string;
+}[] {
+    return db.prepare(`
+        SELECT dl.device_id, AVG(dl.value) as avg_watts, MAX(dl.timestamp) as last_seen
+        FROM device_latest dl
+        INNER JOIN devices d ON dl.uid = d.uid AND dl.device_id = d.device_id
+        WHERE dl.uid = ? AND d.facility_id = ? AND dl.field = 'watts'
+        GROUP BY dl.device_id
+    `).all(uid, facilityId) as {
+        device_id: string;
+        avg_watts: number;
+        last_seen: string;
+    }[];
 }
 
 export function getDevicesForFacility(uid: string, facilityId: string) {

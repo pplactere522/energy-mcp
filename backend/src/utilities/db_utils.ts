@@ -70,6 +70,8 @@ export interface Facility {
     facility_id: string;
     uid: string;
     name: string;
+    /** Configured electricity rate for this facility. */
+    rate_per_kwh: number;
     created_at: string;
 }
 

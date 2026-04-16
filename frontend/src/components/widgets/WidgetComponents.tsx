@@ -3,6 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../AuthContext';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import { useChat } from '../../hooks/useChat';
+import { useA2AChat } from '../../hooks/useA2AChat';
+import { fetchEnergyCost } from '../../api';
+import { fetchFacilitySummary, getDeviceReadings, getFacilityData, fetchFacilitySummaryById } from '../../api';
+import type { Device, ReadingsResponse } from '../../utilities/DeviceData';
+import { formatReadingWithUnit, formatReading } from '../../utilities/SparkUtils';
 import ChatMessages from '../ChatMessages';
 
 // ─────────────────────────────────────────────
@@ -43,10 +48,6 @@ export function WelcomeWidget() {
 // ─────────────────────────────────────────────
 // FacilitySummaryWidget
 // ─────────────────────────────────────────────
-import { fetchFacilitySummary, getDeviceReadings, getFacilityData, fetchFacilitySummaryById } from '../../api';
-import type { Device, ReadingsResponse } from '../../utilities/DeviceData';
-import { formatReadingWithUnit, formatReading } from '../../utilities/SparkUtils';
-
 interface FacilitySummaryConfig { facilityId?: string; }
 
 export function FacilitySummaryWidget({
@@ -621,94 +622,6 @@ export function DeviceHealthWidget({
 }
 
 // ─────────────────────────────────────────────
-// EnergyCostWidget
-// ─────────────────────────────────────────────
-import { fetchEnergyCost } from '../../api';
-
-interface EnergyCostConfig { reduction?: number; hours?: number; rate?: number; }
-
-export function EnergyCostWidget({
-    config,
-    editOpen = false,
-    onConfigChange,
-}: {
-    config: EnergyCostConfig;
-    editOpen?: boolean;
-    onConfigChange?: (cfg: Record<string, unknown>) => void;
-}) {
-    const reduction = config?.reduction ?? 10;
-    const hours     = config?.hours     ?? 24;
-    const rate      = config?.rate      ?? 0.12;
-
-    const [data, setData] = useState<any>(null);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        setLoading(true);
-        fetchEnergyCost(reduction, hours, rate)
-            .then(setData)
-            .catch(() => setData(null))
-            .finally(() => setLoading(false));
-    }, [reduction, hours, rate]);
-
-    if (editOpen) {
-        return (
-            <div className="flex flex-col gap-3 h-full overflow-y-auto">
-                <p className="text-xs text-gray-400 font-medium flex-shrink-0">Configure parameters:</p>
-                <label className="flex flex-col gap-1">
-                    <span className="text-xs text-gray-400">Reduction %</span>
-                    <input
-                        type="number" min={1} max={100}
-                        value={reduction}
-                        onChange={e => onConfigChange?.({ ...config, reduction: Number(e.target.value) })}
-                        className="bg-gray-700 text-white text-xs rounded px-2 py-1 w-full focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                </label>
-                <label className="flex flex-col gap-1">
-                    <span className="text-xs text-gray-400">Hours to analyse</span>
-                    <input
-                        type="number" min={1} max={720}
-                        value={hours}
-                        onChange={e => onConfigChange?.({ ...config, hours: Number(e.target.value) })}
-                        className="bg-gray-700 text-white text-xs rounded px-2 py-1 w-full focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                </label>
-                <label className="flex flex-col gap-1">
-                    <span className="text-xs text-gray-400">Rate ($/kWh)</span>
-                    <input
-                        type="number" min={0.01} max={10} step={0.01}
-                        value={rate}
-                        onChange={e => onConfigChange?.({ ...config, rate: Number(e.target.value) })}
-                        className="bg-gray-700 text-white text-xs rounded px-2 py-1 w-full focus:outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                </label>
-            </div>
-        );
-    }
-
-    if (loading) return <div className="text-gray-500 text-sm animate-pulse">Calculating…</div>;
-    if (!data)   return <div className="text-red-400 text-sm">Failed to load cost data.</div>;
-
-    return (
-        <div className="flex flex-col gap-2 h-full">
-            <div className="grid grid-cols-2 gap-2">
-                <div className="bg-gray-700 rounded-lg p-2 text-center">
-                    <p className="text-lg font-bold text-white">${data.totalCurrentCost?.toFixed(2)}</p>
-                    <p className="text-xs text-gray-400">Current Cost</p>
-                </div>
-                <div className="bg-emerald-800 rounded-lg p-2 text-center">
-                    <p className="text-lg font-bold text-emerald-300">${data.totalSaving?.toFixed(2)}</p>
-                    <p className="text-xs text-gray-400">Potential Saving</p>
-                </div>
-            </div>
-            <p className="text-xs text-gray-400 mt-auto">
-                Based on {reduction}% reduction over {hours}h @ ${rate}/kWh
-            </p>
-        </div>
-    );
-}
-
-// ─────────────────────────────────────────────
 // QuickLinksWidget
 // ─────────────────────────────────────────────
 const DEFAULT_LINKS = [
@@ -832,6 +745,47 @@ export function ChatWidget() {
                         type="submit"
                         disabled={loading || !input.trim()}
                         className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 text-white rounded-lg px-4 py-2 text-sm font-medium transition-colors"
+                    >
+                        {loading ? '...' : 'Send'}
+                    </button>
+                </form>
+            </div>
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────
+// ChatA2AWidget
+// ─────────────────────────────────────────────
+export function ChatA2AWidget() {
+    const { messages, input, setInput, loading, handleSend, sendTemplate } = useA2AChat();
+
+    return (
+        <div className="bg-gray-800 border border-gray-700 rounded-xl shadow-xl h-full flex flex-col overflow-hidden">
+            <div className="bg-indigo-900 border-b border-indigo-700 px-4 py-3 flex items-center justify-between">
+                <h3 className="text-white font-semibold text-sm">🤖 A2A Energy Agents</h3>
+                <span className="text-[11px] text-indigo-300">{loading ? 'Consulting agents…' : 'Ready'}</span>
+            </div>
+
+            {/* Messages */}
+            <div className="flex-1 min-h-0 overflow-y-auto">
+                <ChatMessages messages={messages} loading={loading} compact={true} />
+            </div>
+            {/* Input */}
+            <div className="bg-gray-700 border-t border-gray-600 px-3 py-3">
+                <form onSubmit={handleSend} className="flex gap-2">
+                    <input
+                        type="text"
+                        value={input}
+                        onChange={e => setInput(e.target.value)}
+                        disabled={loading}
+                        placeholder="Ask the agents…"
+                        className="flex-1 bg-gray-600 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                    />
+                    <button
+                        type="submit"
+                        disabled={loading || !input.trim()}
+                        className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-600 text-white rounded-lg px-4 py-2 text-sm font-medium transition-colors"
                     >
                         {loading ? '...' : 'Send'}
                     </button>

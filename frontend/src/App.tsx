@@ -5,6 +5,7 @@ import Login from './components/Login';
 import Facility from './components/Facility';
 import Device from './components/Device';
 import Chat from './components/Chat';
+import ChatA2A from './components/ChatA2A';
 import ChatHistory from './components/ChatHistory';
 import EmailHistory from './components/EmailHistory';
 import Billing from './components/Billing';
@@ -95,7 +96,18 @@ export default function App() {
                                 </RequirePermission>
                             </ProtectedRoute>
                         }
-                    />          
+                    />   
+
+                    <Route
+                        path="/chat-a2a"
+                        element={
+                            <ProtectedRoute>
+                                <RequirePermission permission="run:chat">
+                                    <ChatA2A />
+                                </RequirePermission>
+                            </ProtectedRoute>
+                        }
+                    />                              
 
                     <Route
                         path="/chathistory"

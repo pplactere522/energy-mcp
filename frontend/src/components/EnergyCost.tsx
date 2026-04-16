@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { fetchEnergyCost } from '../api';
+import { useEffect, useMemo, useState } from 'react';
+import { fetchEnergyCost, getFacilityData } from '../api';
 import type { EnergyCostResult } from '../utilities/apiUtils'
 
 const HOURS_OPTIONS = [
@@ -12,16 +12,46 @@ const HOURS_OPTIONS = [
 export default function EnergyCost() {
     const [reduction, setReduction] = useState(10);
     const [hours, setHours] = useState(720);
-    const [rate, setRate] = useState(0.12);
+    const [facilityId, setFacilityId] = useState<string | null>(null);
+    const [mainFacilityId, setMainFacilityId] = useState<string | null>(null);
+    const [facilities, setFacilities] = useState<{ facility_id: string; name: string; ratePerKwh: number }[]>([]);
     const [result, setResult] = useState<EnergyCostResult | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        async function loadFacilities() {
+            try {
+                const data = await getFacilityData();
+                const list = (data?.facilities ?? []) as { facility_id: string; name: string; ratePerKwh?: number }[];
+                setFacilities(list.map(f => ({ facility_id: f.facility_id, name: f.name, ratePerKwh: Number(f.ratePerKwh ?? 0.12) })));
+                const mainId = (data?.main_facility_id ?? null) as string | null;
+                setMainFacilityId(mainId);
+                if (list.length > 0) {
+                    const hasMain = !!mainId && list.some(f => f.facility_id === mainId);
+                    setFacilityId(hasMain ? mainId : list[0].facility_id);
+                }
+            } catch {
+                // Energy cost analysis can still render; user will see empty facilities dropdown.
+                setFacilities([]);
+                setMainFacilityId(null);
+                setFacilityId(null);
+            }
+        }
+
+        void loadFacilities();
+    }, []);
+
+    const selectedFacility = useMemo(
+        () => facilities.find(f => f.facility_id === facilityId) ?? null,
+        [facilities, facilityId]
+    );
 
     async function handleAnalyse() {
         setLoading(true);
         setError(null);
         try {
-            const data = await fetchEnergyCost(reduction, hours, rate);
+            const data = await fetchEnergyCost(reduction, hours, facilityId);
             setResult(data);
         } catch {
             setError('Failed to run analysis');
@@ -39,6 +69,43 @@ export default function EnergyCost() {
 
         {/* Controls */}
         <div className="bg-gray-800 rounded-xl p-5 space-y-5">
+            {!mainFacilityId && (
+                <div className="rounded-lg border border-amber-700/70 bg-amber-900/20 px-4 py-3 text-sm text-amber-200">
+                    <p className="font-semibold">No main facility is set.</p>
+                    <p className="text-amber-200/90 mt-1">
+                        Please go to the Facility Dashboard and click <span className="font-semibold">“Make this my main facility”</span> so Energy Cost defaults correctly.
+                    </p>
+                </div>
+            )}
+
+            {/* Facility selector */}
+            <div>
+                <label className="block text-xs text-gray-400 mb-2">Facility</label>
+                <div className="flex items-center gap-3 flex-wrap">
+                    <select
+                        value={facilityId ?? ''}
+                        onChange={(e) => setFacilityId(e.target.value)}
+                        className="bg-gray-700 text-white rounded-lg px-3 py-2 text-sm w-72 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        disabled={facilities.length === 0}
+                    >
+                        {facilities.length === 0 ? (
+                            <option value="">No facilities found</option>
+                        ) : (
+                            facilities.map(f => (
+                                <option key={f.facility_id} value={f.facility_id}>
+                                    {f.name}{mainFacilityId === f.facility_id ? ' (Main)' : ''}
+                                </option>
+                            ))
+                        )}
+                    </select>
+
+                    <div className="flex items-center gap-2">
+                        <span className="text-gray-400 text-xs">Rate:</span>
+                        <span className="text-white text-sm font-semibold">${(selectedFacility?.ratePerKwh ?? 0.12).toFixed(2)}</span>
+                        <span className="text-gray-500 text-xs">/kWh</span>
+                    </div>
+                </div>
+            </div>
 
             {/* Reduction slider */}
             <div>
@@ -76,24 +143,6 @@ export default function EnergyCost() {
                     {h.label}
                 </button>
                 ))}
-            </div>
-            </div>
-
-            {/* Rate input */}
-            <div>
-            <label className="block text-xs text-gray-400 mb-2">Energy rate ($/kWh)</label>
-            <div className="flex items-center gap-2">
-                <span className="text-gray-400 text-sm">$</span>
-                <input
-                type="number"
-                min={0.01}
-                max={1}
-                step={0.01}
-                value={rate}
-                onChange={(e) => setRate(parseFloat(e.target.value))}
-                className="bg-gray-700 text-white rounded-lg px-3 py-2 text-sm w-28 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                <span className="text-gray-500 text-xs">/kWh</span>
             </div>
             </div>
 
