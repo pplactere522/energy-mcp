@@ -7,6 +7,7 @@ import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts
 import type { DeviceHealthScore } from '../utilities/DeviceData.tsx'
 import HealthBadge from './HealthBadge';
 import { MapWidget } from './widgets/WidgetComponents.tsx';
+import { toLocalDateTimeString } from '../utilities/range_utils.ts';
 
 interface FacilityGroup {
     facility_id: string;
@@ -130,7 +131,17 @@ export default function Facility() {
     const [savingRate, setSavingRate] = useState(false);
     const [rateDraft, setRateDraft] = useState<number>(0.12);
     const [coordinates, setCoordinates] = useState(facility?.coordinates || { lat: 0, lng: 0 });   
-
+    
+    const defaultEnd = new Date();
+    const defaultStart = new Date(defaultEnd.getTime() - 24 * 60 * 60 * 1000);
+    const [rangeStart, setRangeStart] = useState<string>(toLocalDateTimeString(defaultStart));
+    const [rangeEnd, setRangeEnd] = useState<string>(toLocalDateTimeString(defaultEnd));
+    const [appliedRange, setAppliedRange] = useState<{ start: string; end: string }>({
+        start: toLocalDateTimeString(defaultStart),
+        end: toLocalDateTimeString(defaultEnd),
+    });
+    const [rangeError, setRangeError] = useState(''); 
+    
     async function loadHealthScores() {
         setHealthLoading(true);
         try {
@@ -164,6 +175,41 @@ export default function Facility() {
         } finally {
             setSummaryLoading(false);
         }
+    }
+
+    function handleApplyRange() {
+        const startDate = new Date(rangeStart);
+        const endDate = new Date(rangeEnd);
+
+        if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+            setRangeError('Invalid date/time value');
+            return;
+        }        
+
+        if (startDate >= endDate) {
+            setRangeError('Start must be before end');
+            return;
+        }
+
+        setRangeError('');
+        setAppliedRange({ start: rangeStart, end: rangeEnd });
+        setSparkData({});
+        setSparkError({});
+        setSparkLoading({});
+
+        Object.entries(cardViews).forEach(([deviceId, view]) => {
+            if (view === 'sparks') {
+                void ensureSparkData(deviceId);
+            }
+        });
+    }
+
+    function handlePresetRange(days: number) {
+        const now = new Date();
+        const start = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+        setRangeStart(toLocalDateTimeString(start));
+        setRangeEnd(toLocalDateTimeString(now));
+        setRangeError('');
     }
 
     useEffect(() => {
@@ -597,6 +643,55 @@ export default function Facility() {
                             <span>🏭</span> {selectedFacility.name}
                             <span className="text-xs text-gray-400 font-normal">({selectedFacility.devices.length} devices)</span>
                         </h2>
+
+                        <div className="space-y-4">
+                            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                                <div className="flex flex-wrap gap-2 items-center">
+                                    <span className="text-xs text-gray-400 uppercase tracking-wide">Time range</span>
+                                    {[[1, '1d'], [7, '7d'], [30, '30d'], [90, '90d']].map(([days, label]) => (
+                                        <button
+                                            key={label}
+                                            type="button"
+                                            onClick={() => handlePresetRange(Number(days))}
+                                            className="px-3 py-1 rounded-lg bg-gray-700 text-gray-200 text-xs hover:bg-gray-600 transition"
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleApplyRange}
+                                    className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-500 transition"
+                                >
+                                    Apply range
+                                </button>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <label className="block text-sm text-gray-300">
+                                    <span className="text-xs text-gray-400">Start</span>
+                                    <input
+                                        type="datetime-local"
+                                        className="mt-1 w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        value={rangeStart}
+                                        onChange={(e) => setRangeStart(e.target.value)}
+                                    />
+                                </label>
+                                <label className="block text-sm text-gray-300">
+                                    <span className="text-xs text-gray-400">End</span>
+                                    <input
+                                        type="datetime-local"
+                                        className="mt-1 w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                        value={rangeEnd}
+                                        onChange={(e) => setRangeEnd(e.target.value)}
+                                    />
+                                </label>
+                            </div>
+                            {rangeError && (
+                                <p className="text-xs text-red-300">{rangeError}</p>
+                            )}
+                        </div>
+                                                    
                         {selectedFacility.devices.length > 0 ? (
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                                 {selectedFacility.devices.map(device => renderDeviceCard(device))}

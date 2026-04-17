@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { getDeviceData, getDeviceReadings, clearToken, getWaveformSamples } from '../api';
+import { useParams } from 'react-router-dom';
+import { getDeviceData, getDeviceReadingsByRange, getWaveformSamples } from '../api';
 import ChatWindow from './ChatWindow.tsx';
-import type { DeviceData, ReadingsResponse } from '../utilities/DeviceData.ts'
+import type { DeviceData } from '../utilities/DeviceData.ts'
 import { formatReadingWithUnit, formatReading } from '../utilities/SparkUtils.ts'
+import { toLocalDateTimeString, parseToIsoString } from '../utilities/range_utils.ts';
+import type { RangeReadingsResponse } from '../utilities/range_utils.ts';
 
 type ViewMode = 'grid' | 'sparks';
 
@@ -128,7 +130,6 @@ function WaveformChart({ series } : { series: number[][] }) {
 
     const width = 640;
     const height = 220;
-    const padding = 0;
     const values = trimmedSeries.flat();
     const min = Math.min(...values);
     const max = Math.max(...values);
@@ -177,7 +178,6 @@ function WaveformChart({ series } : { series: number[][] }) {
 }
 
 export default function Device() {
-    const navigate = useNavigate();
     const { deviceId } = useParams<{ deviceId: string }>();
     const [device, setDevice] = useState<DeviceData | null>(null);
     const [loading, setLoading] = useState(true);
@@ -186,6 +186,16 @@ export default function Device() {
     const [sparkData, setSparkData] = useState<SparkSeries | null>(null);
     const [sparkLoading, setSparkLoading] = useState(false);
     const [sparkError, setSparkError] = useState('');
+
+    const defaultEnd = new Date();
+    const defaultStart = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const [rangeStart, setRangeStart] = useState<string>(toLocalDateTimeString(defaultStart));
+    const [rangeEnd, setRangeEnd] = useState<string>(toLocalDateTimeString(defaultEnd));
+    const [appliedRange, setAppliedRange] = useState<{ start: string; end: string }>({
+        start: toLocalDateTimeString(defaultStart),
+        end: toLocalDateTimeString(defaultEnd),
+    });
+    const [rangeError, setRangeError] = useState('');
 
     const [selectedWaveformId, setSelectedWaveformId] = useState<string | null>(null);
     const [waveformSamples, setWaveformSamples] = useState<number[][] | null>(null);
@@ -251,6 +261,32 @@ export default function Device() {
         setSamplesError('');
     }
 
+    function handleApplyRange() {
+        const startDate = new Date(rangeStart);
+        const endDate = new Date(rangeEnd);
+
+        if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+            setRangeError('Invalid date/time value');
+            return;
+        }
+        if (startDate >= endDate) {
+            setRangeError('Start must be before end');
+            return;
+        }
+
+        setRangeError('');
+        setAppliedRange({ start: rangeStart, end: rangeEnd });
+        setSparkData(null);
+    }
+
+    function handlePresetRange(days: number) {
+        const now = new Date();
+        const start = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+        setRangeStart(toLocalDateTimeString(start));
+        setRangeEnd(toLocalDateTimeString(now));
+        setRangeError('');
+    }
+
     useEffect(() => {
         async function loadDevice() {
             if (!deviceId) return;
@@ -305,16 +341,21 @@ export default function Device() {
                 ];
 
                 const responses = await Promise.all(
-                    fields.map(field => getDeviceReadings(currentDeviceId, field, 24) as Promise<ReadingsResponse>)
+                    fields.map(field => getDeviceReadingsByRange(
+                        currentDeviceId,
+                        [field],
+                        parseToIsoString(appliedRange.start),
+                        parseToIsoString(appliedRange.end)
+                    ) as Promise<RangeReadingsResponse>)
                 );
 
-                const toValues = (response: ReadingsResponse) =>
+                const toValues = (response: RangeReadingsResponse) =>
                     response.readings
                         .map(reading => reading.value)
                         .filter(value => Number.isFinite(value));
 
                 const seriesMap = new Map(
-                    responses.map(response => [response.field, toValues(response)])
+                    responses.map(response => [response.fields[0], toValues(response)])
                 );
 
                 setSparkData({
@@ -351,12 +392,7 @@ export default function Device() {
         }
 
         void loadSparks();
-    }, [deviceId, viewMode, sparkData, sparkLoading]);
-
-    function handleLogout() {
-        clearToken();
-        navigate('/login');
-    }
+    }, [deviceId, viewMode, appliedRange, sparkData, sparkLoading]);
 
     function getStatusColor(status: string): string {
         switch (status.toLowerCase()) {
@@ -521,6 +557,53 @@ export default function Device() {
                         </div>
                     ) : (
                         <div className="bg-gray-800 border border-gray-700 rounded-lg p-6 space-y-4">
+                            <div className="space-y-4">
+                                <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                                    <div className="flex flex-wrap gap-2 items-center">
+                                        <span className="text-xs text-gray-400 uppercase tracking-wide">Time range</span>
+                                        {[[1, '1d'], [7, '7d'], [30, '30d'], [90, '90d']].map(([days, label]) => (
+                                            <button
+                                                key={label}
+                                                type="button"
+                                                onClick={() => handlePresetRange(Number(days))}
+                                                className="px-3 py-1 rounded-lg bg-gray-700 text-gray-200 text-xs hover:bg-gray-600 transition"
+                                            >
+                                                {label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleApplyRange}
+                                        className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-500 transition"
+                                    >
+                                        Apply range
+                                    </button>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <label className="block text-sm text-gray-300">
+                                        <span className="text-xs text-gray-400">Start</span>
+                                        <input
+                                            type="datetime-local"
+                                            className="mt-1 w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            value={rangeStart}
+                                            onChange={(e) => setRangeStart(e.target.value)}
+                                        />
+                                    </label>
+                                    <label className="block text-sm text-gray-300">
+                                        <span className="text-xs text-gray-400">End</span>
+                                        <input
+                                            type="datetime-local"
+                                            className="mt-1 w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            value={rangeEnd}
+                                            onChange={(e) => setRangeEnd(e.target.value)}
+                                        />
+                                    </label>
+                                </div>
+                                {rangeError && (
+                                    <p className="text-xs text-red-300">{rangeError}</p>
+                                )}
+                            </div>
                             {sparkLoading ? (
                                 <p className="text-gray-400 text-sm">Loading trends...</p>
                             ) : sparkError ? (

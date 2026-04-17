@@ -4,36 +4,9 @@ import {
   Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
 import { fetchCompareReadings, getFacilityData } from '../api';
-import type { CompareData } from '../api';
+import type { CompareData } from '../utilities/apiUtils';
 import ChatWindow from './ChatWindow';
-
-const FIELDS = [
-  { label: 'Voltage AN', value: 'readings.voltage.a' },
-  { label: 'Voltage BN', value: 'readings.voltage.b' },
-  { label: 'Voltage CN', value: 'readings.voltage.c' },
-  { label: 'Current A',  value: 'readings.current.a' },
-  { label: 'Current B',  value: 'readings.current.b' },
-  { label: 'Current C',  value: 'readings.current.c' },
-  { label: 'Power Factor', value: 'readings.powerfactor.total' },
-  { label: 'Frequency', value: 'readings.frequency' },
-  { label: 'Watts',      value: 'readings.watts.total' },
-  { label: 'Wh Q14',     value: 'energy.wh.q14' },
-  { label: 'Wh Q23',     value: 'energy.wh.q23' },
-];
-
-const HOURS_OPTIONS = [
-  { label: '6h',  value: 6 },
-  { label: '24h', value: 24 },
-  { label: '48h', value: 48 },
-  { label: '7d',  value: 168 },
-];
-
-const LINE_COLORS = [
-  '#6366f1', '#f59e0b', '#10b981', '#ef4444',
-  '#3b82f6', '#ec4899', '#14b8a6', '#f97316',
-  '#8b5cf6', '#84cc16',
-];
-
+import { CHART_FIELDS, CHART_HOURS_OPTIONS, CHART_LINE_COLORS } from '../utilities/chartUtils';
 
 function mergeSeriesData(
   data: CompareData['data'],
@@ -118,7 +91,7 @@ export default function Compare() {
                 onChange={(e) => setField(e.target.value)}
                 className="bg-gray-700 text-white rounded-lg px-3 py-2 text-sm"
                 >
-                {FIELDS.map((f) => (
+                {CHART_FIELDS.map((f) => (
                     <option key={f.value} value={f.value}>{f.label}</option>
                 ))}
                 </select>
@@ -127,7 +100,7 @@ export default function Compare() {
             <div>
                 <label className="block text-xs text-gray-400 mb-1">Time Range</label>
                 <div className="flex gap-2">
-                {HOURS_OPTIONS.map((h) => (
+                {CHART_HOURS_OPTIONS.map((h) => (
                     <button
                     key={h.value}
                     onClick={() => setHours(h.value)}
@@ -184,7 +157,7 @@ export default function Compare() {
         {chartData.length > 0 && (
             <div className="bg-gray-800 rounded-xl p-5">
             <h2 className="text-sm font-medium text-gray-400 mb-4">
-                {FIELDS.find((f) => f.value === field)?.label} — last {hours}h
+                {CHART_FIELDS.find((f) => f.value === field)?.label} — last {hours}h
             </h2>
             <ResponsiveContainer width="100%" height={400}>
                 <LineChart data={chartData}>
@@ -212,7 +185,7 @@ export default function Compare() {
                     key={name}
                     type="monotone"
                     dataKey={name}
-                    stroke={LINE_COLORS[i % LINE_COLORS.length]}
+                    stroke={CHART_LINE_COLORS[i % CHART_LINE_COLORS.length]}
                     dot={false}
                     strokeWidth={2}
                     />

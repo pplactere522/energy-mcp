@@ -108,6 +108,41 @@ export function getMeterInfo(uid: string, deviceId: string): MeterInfo | undefin
     `).get(uid, deviceId) as MeterInfo | undefined;
 }
 
+export function getReadingsByFieldsAndRange(
+    uid: string,
+    deviceId: string,
+    fields: string[],
+    start: string,  // ISO 8601, e.g. '2026-04-01T00:00:00Z'
+    end: string     // ISO 8601
+): { field: string; timestamp: string; value: number }[] {
+    if (fields.length === 0) return [];
+
+    // Normalise ISO timestamps to SQLite 'YYYY-MM-DD HH:MM:SS' format
+    const toSqlite = (iso: string) =>
+        new Date(iso).toISOString().replace('T', ' ').substring(0, 19);
+
+    const startSql = toSqlite(start);
+    const endSql   = toSqlite(end);
+
+    const placeholders = fields.map(() => '?').join(', ');
+
+    return db.prepare(`
+        SELECT field, timestamp, value
+        FROM histlog
+        WHERE uid = ?
+          AND device_id = ?
+          AND field IN (${placeholders})
+          AND measurement = 'load_short'
+          AND timestamp >= ?
+          AND timestamp <= ?
+        ORDER BY field, timestamp ASC
+    `).all(uid, deviceId, ...fields, startSql, endSql) as {
+        field: string;
+        timestamp: string;
+        value: number;
+    }[];
+}
+
 export function getCompareReadings(
   uid: string,
   deviceIds: string[],

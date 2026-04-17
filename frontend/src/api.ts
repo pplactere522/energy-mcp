@@ -264,6 +264,28 @@ export async function getDeviceReadings(deviceId: string, field: string, hours: 
     return response.json();
 }
 
+export async function getDeviceReadingsByRange(
+    deviceId: string,
+    fields: string[],
+    start: string,  // ISO 8601
+    end: string     // ISO 8601
+): Promise<{ device_id: string; fields: string[]; start: string; end: string; readings: { field: string; timestamp: string; value: number }[] }> {
+    const token = getToken();
+    if (!token) throw new Error('Not authenticated');
+
+    const params = new URLSearchParams({
+        fields: fields.join(','),
+        start,
+        end,
+    });
+
+    const response = await apiFetch(`${API_URL}/device/${deviceId}/readings/range?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error('Failed to fetch readings by range');
+    return response.json();
+}
+
 export async function getWaveformSamples(id: string) {
     const token = getToken();
     if (!token) throw new Error('Not authenticated');

@@ -13,12 +13,13 @@
 - [x] Multiple facilities - Allow user to have multiple facilities
 - [x] Frotnend redesign2 - landing page will not longer be facilities.  Will now be a dashboard which will have widgets and configurable ui
 - [x] Move devices - Allow users to move devices between facilities
+- [x] Reading chart widgets
+- [x] Timerange for readings
 - [ ] Anomaly explanation — AI explains what likely caused a detected anomaly
 - [ ] Comparative benchmarking — "is my voltage normal compared to typical facilities?"
 - [ ] AI-generated alerts
-- [ ] Multi-agent architecture
+- [x] Multi-agent architecture
 - [ ] Natural language report scheduling
-- [ ] PDF reports
 - [ ] Chat export
 - [ ] Chat sessions
 - [ ] Scheduled digest (SMS via Twilio — delivery method TBD)
@@ -32,6 +33,17 @@
 - [ ] Anomaly timeline (deferred)
 - [ ] MCP tool for what-if analysis
 - [ ] Smart alerts: AI-driven notifications for predicted outages, high usage, or billing spikes
+
+## Portfolio & Experience Features
+- [ ] Advanced data visualization (interactive, real-time, customizable dashboards)
+- [ ] Notifications & alerts (in-app, email/SMS, configurable thresholds)
+- [ ] API integrations (third-party APIs, OAuth login, webhooks)
+- [ ] AI & automation (anomaly detection, predictive analytics, natural language queries)
+- [ ] Reporting & export (PDF/CSV, scheduled/on-demand, data import/export)
+- [ ] Testing & quality (automated frontend/backend tests, E2E, CI/CD)
+- [ ] Performance & security (caching, rate limiting, security best practices)
+- [ ] Mobile responsiveness & PWA (responsive design, offline support)
+- [ ] Documentation & developer experience (API docs, in-app help, contribution guidelines)
 
 ## Known Issues / Gotchas
 - [ ] Health scores all show 1/10 due to high seeded anomaly data — cosmetic for now

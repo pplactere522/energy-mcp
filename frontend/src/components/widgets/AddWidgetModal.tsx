@@ -23,7 +23,7 @@ export default function AddWidgetModal({ onAdd, onClose, existing }: AddWidgetMo
                 </div>
                 <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-96 overflow-y-auto">
                     {WIDGET_TEMPLATES.map(t => {
-                        const allowMultiple = new Set(['welcome', 'device']);
+                        const allowMultiple = new Set(['welcome', 'device', 'facility_summary', "readings_chart"]);
                         const alreadyAdded = existing.includes(t.type) && !allowMultiple.has(t.type);
                         return (
                             <div

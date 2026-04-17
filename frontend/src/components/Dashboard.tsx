@@ -9,7 +9,8 @@ const ResponsiveGridLayout = WidthProvider(Responsive);
 
 import {
     WelcomeWidget, FacilitySummaryWidget, DeviceHealthWidget,
-    QuickLinksWidget, ClockWidget, MapWidget, ChatWidget, ChatA2AWidget, DeviceWidget
+    QuickLinksWidget, ClockWidget, MapWidget, ChatWidget, ChatA2AWidget, DeviceWidget,
+    ReadingsChartWidget,
 } from './widgets/WidgetComponents';
 import AddWidgetModal from './widgets/AddWidgetModal';
 import {
@@ -38,6 +39,7 @@ function renderWidget(
         case 'chat_a2a':          return <ChatA2AWidget />;
         case 'clock':            return <ClockWidget />;
         case 'map':              return <MapWidget config={cfg} onConfigChange={onConfigChange} />;
+        case 'readings_chart':   return <ReadingsChartWidget config={cfg} editOpen={configOpen} onConfigChange={onConfigChange} />;
         default:                 return <div className="text-gray-400 text-sm">Unknown widget: {widget.type}</div>;
     }
 }
@@ -45,7 +47,7 @@ function renderWidget(
 // ─────────────────────────────────────────────
 // Widget card wrapper
 // ─────────────────────────────────────────────
-const CONFIGURABLE_WIDGET_TYPES = new Set(['facility_summary', 'device', 'device_health', 'quick_links', 'map']);
+const CONFIGURABLE_WIDGET_TYPES = new Set(['facility_summary', 'device', 'device_health', 'quick_links', 'map', 'readings_chart']);
 
 interface WidgetCardProps {
     widget: WidgetInstance;

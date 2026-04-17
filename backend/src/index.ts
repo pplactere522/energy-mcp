@@ -22,7 +22,7 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     assignDeviceToFacility, getAllDevicesForUser, setMainFacility, getDevicesForFacility,
     getDashboardLayout, upsertDashboardLayout,
     getFacilityStatsById, createDemoDeviceWithSeed, deleteOwnedMeter,
-    updateFacilityRatePerKwh, getDeviceWattReadingsForFacility } from './db.js';
+    updateFacilityRatePerKwh, getDeviceWattReadingsForFacility, getReadingsByFieldsAndRange } from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
@@ -602,6 +602,30 @@ app.get('/device/:deviceId/readings', { preHandler: [authenticate, requirePermis
 
     const readings = getRecentReadings(user.uid, deviceId, field, parseInt(hours || '24'));
     return { field, device_id: deviceId, readings };
+});
+
+// GET /device/:deviceId/readings/range?fields=voltage,current&start=2026-04-01T00:00:00Z&end=2026-04-07T00:00:00Z
+app.get('/device/:deviceId/readings/range', { preHandler: [authenticate, requirePermission('read:devices')] }, async (request, reply) => {
+    const user     = request.user as { uid: string };
+    const { deviceId } = request.params as { deviceId: string };
+    const { fields, start, end } = request.query as { fields?: string; start?: string; end?: string };
+
+    if (!fields) return reply.status(400).send({ error: 'fields parameter required (comma-separated)' });
+    if (!start)  return reply.status(400).send({ error: 'start parameter required (ISO 8601)' });
+    if (!end)    return reply.status(400).send({ error: 'end parameter required (ISO 8601)' });
+
+    const startDate = new Date(start);
+    const endDate   = new Date(end);
+    if (isNaN(startDate.getTime())) return reply.status(400).send({ error: 'Invalid start date' });
+    if (isNaN(endDate.getTime()))   return reply.status(400).send({ error: 'Invalid end date' });
+    if (startDate >= endDate)       return reply.status(400).send({ error: 'start must be before end' });
+
+    const fieldList = fields.split(',').map(f => f.trim()).filter(Boolean);
+    if (fieldList.length === 0) return reply.status(400).send({ error: 'No valid fields provided' });
+    if (fieldList.length > 20)  return reply.status(400).send({ error: 'Maximum 20 fields allowed' });
+
+    const readings = getReadingsByFieldsAndRange(user.uid, deviceId, fieldList, start, end);
+    return { device_id: deviceId, fields: fieldList, start, end, readings };
 });
 
 app.get('/compare', { preHandler: [authenticate, requirePermission('read:devices')] }, async (request, reply) => {

@@ -515,6 +515,7 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 | GET | `/facility` | ✓ | Returns uid, name, facilities (grouped devices), unassigned_devices, and flat devices list |
 | GET | `/device/:deviceId` | ✓ | Returns latest readings + anomaly count + PQ event count + meter info |
 | GET | `/device/:deviceId/readings` | ✓ | Returns 24h sparkline data (voltage, current, watts, etc.) |
+| GET | `/device/:deviceId/readings/range` | ✓ | `?fields=f1,f2&start=ISO&end=ISO` — flat array of `{ field, timestamp, value }` for multiple fields over a custom time range |
 | GET | `/device/:deviceId/waveform/:waveId` | ✓ | Returns waveform sample arrays |
 | GET | `/facility/summary` | ✓ | AI-generated facility summary (OpenAI call) |
 | GET | `/facility/insights` | ✓ | AI-generated facility insights (OpenAI call) |
@@ -957,10 +958,32 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 - **Edit mode:** Users can toggle edit mode to rearrange, resize, add, or remove widgets. Layout is auto-saved (debounced) to the backend.
 - **Reset:** Users can reset to the default widget layout at any time.
 
+### Available Widgets
+| Type | Label | Description |
+|---|---|---|
+| `welcome` | Welcome | Welcome message and quick navigation buttons |
+| `facility_summary` | Facility Summary | Anomalies, PQ event counts, device count |
+| `device` | Device | Single device card (stats + sparkline trends) |
+| `device_health` | Device Health | Health score bar for all monitored devices |
+| `quick_links` | Quick Links | Configurable shortcut navigation links |
+| `chat` | Chat | Embedded AI assistant chat |
+| `chat_a2a` | A2A Chat | Agent-to-Agent energy analysis chat |
+| `clock` | Clock & Date | Live clock and current date |
+| `map` | Map | Pinnable map location |
+| `readings_chart` | Readings Chart | Multi-device line chart for any reading field over a configurable time range |
+
+### `readings_chart` Widget
+- **Config:** `{ deviceIds: string[], fields: string[] }`
+- **Edit mode:** Multi-select device checkboxes and reading type checkboxes (Voltage AN/BN/CN, Current A/B/C, Frequency, Watts, Wh Q14/Q23).
+- **Display:** Recharts `LineChart` — one line per selected device/field series, color-coded with legend, X-axis formatted as `M/D HH:MM`.
+- **Data source:** Uses the `/device/:deviceId/readings/range` endpoint via `getDeviceReadingsByRange()` to fetch multiple fields per device for the last 24h.
+- **Default size:** 6 × 5 (min 4 × 4).
+
 ### Adding New Widgets
 1. Add a new entry to `WIDGET_TEMPLATES` in `widgetRegistry.ts` (type, label, icon, default size/config).
 2. Add a new React component to `WidgetComponents.tsx` for the widget's UI.
 3. Add a `case` to the `renderWidget()` switch in `Dashboard.tsx`.
+4. If the widget is configurable, add the type to `CONFIGURABLE_WIDGET_TYPES` in `Dashboard.tsx`.
 
 ### API Example
 - **GET /dashboard/layout**
@@ -1034,6 +1057,7 @@ Stores `{ username, uid, role, permissions }` in React state AND `localStorage`.
 
 ### Key Data Flows
 - **Sparklines**: `GET /device/:id/readings` → 24h arrays → rendered as inline SVG polylines in `Facility.tsx` and `Device.tsx`
+- **Readings by range**: `GET /device/:id/readings/range?fields=f1,f2&start=ISO&end=ISO` → flat array of `{ field, timestamp, value }` — used for time range charts on Device and Facility pages. Frontend helper: `getDeviceReadingsByRange()` in `api.ts`.
 - **Compare**: `GET /compare?deviceIds=...&field=...&hours=...` → Recharts `LineChart` with one line per device
 - **Health**: `GET /facility/health` → `{ scores: [{ device, score, reason }] }` → `HealthBadge` + explanation
 - **Energy Cost**: `GET /energy/cost?reduction=...&hours=...&facility_id=...` → breakdown by device for a facility; rate is resolved from the facility’s `rate_per_kwh` (defaults to the user’s main facility if `facility_id` omitted)

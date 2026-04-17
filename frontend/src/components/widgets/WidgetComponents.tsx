@@ -4,12 +4,15 @@ import { useAuth } from '../../AuthContext';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import { useChat } from '../../hooks/useChat';
 import { useA2AChat } from '../../hooks/useA2AChat';
-import { fetchEnergyCost } from '../../api';
-import { fetchFacilitySummary, getDeviceReadings, getFacilityData, fetchFacilitySummaryById } from '../../api';
+import { fetchFacilitySummary, getDeviceReadings, getDeviceReadingsByRange, getFacilityData, fetchFacilitySummaryById } from '../../api';
 import type { Device, ReadingsResponse } from '../../utilities/DeviceData';
 import { formatReadingWithUnit, formatReading } from '../../utilities/SparkUtils';
 import ChatMessages from '../ChatMessages';
-
+import {
+    LineChart, Line, XAxis, YAxis, CartesianGrid,
+    Tooltip, Legend, ResponsiveContainer,
+} from 'recharts';
+import { CHART_FIELDS, CHART_LINE_COLORS } from '../../utilities/chartUtils';
 // ─────────────────────────────────────────────
 // WelcomeWidget
 // ─────────────────────────────────────────────
@@ -790,6 +793,239 @@ export function ChatA2AWidget() {
                         {loading ? '...' : 'Send'}
                     </button>
                 </form>
+            </div>
+        </div>
+    );
+}
+
+// ─────────────────────────────────────────────
+// ReadingsChartWidget
+// ─────────────────────────────────────────────
+interface ReadingsChartConfig {
+    deviceIds?: string[];
+    field?: string;
+    fields?: string[];
+}
+
+function mergeChartSeries(
+    data: Record<string, { timestamp: string; value: number }[]>,
+    nameMap: Record<string, string>
+): Record<string, string | number>[] {
+    const allTimestamps = Array.from(
+        new Set(Object.values(data).flatMap(rows => rows.map(r => r.timestamp)))
+    ).sort();
+    return allTimestamps.map(ts => {
+        const point: Record<string, string | number> = { timestamp: ts.replace(' ', 'T') };
+        for (const [deviceId, rows] of Object.entries(data)) {
+            const name = nameMap[deviceId] ?? deviceId;
+            const match = rows.find(r => r.timestamp === ts);
+            if (match) point[name] = match.value;
+        }
+        return point;
+    });
+}
+
+export function ReadingsChartWidget({
+    config = {},
+    editOpen = false,
+    onConfigChange,
+}: {
+    config?: ReadingsChartConfig;
+    editOpen?: boolean;
+    onConfigChange?: (cfg: Record<string, unknown>) => void;
+}) {
+    const [facilitiesData, setFacilitiesData] = useState<any>(null);
+    const [loadingFacilities, setLoadingFacilities] = useState(true);
+
+    const deviceIds: string[] = config.deviceIds ?? [];
+    const fields: string[] = config.fields ?? (config.field ? [config.field] : ['readings.voltage.a']);
+
+    const [chartData, setChartData] = useState<Record<string, string | number>[]>([]);
+    const [nameMap, setNameMap] = useState<Record<string, string>>({});
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        getFacilityData()
+            .then(d => setFacilitiesData(d))
+            .catch(() => {})
+            .finally(() => setLoadingFacilities(false));
+    }, []);
+
+    const allDevices = useMemo<{ device_id: string; device_name: string }[]>(() => {
+        const facilities = facilitiesData?.facilities ?? [];
+        const unassigned = facilitiesData?.unassigned_devices ?? [];
+        const list: { device_id: string; device_name: string }[] = [];
+        for (const f of facilities) {
+            for (const d of (f.devices ?? [])) {
+                list.push({ device_id: d.device_id, device_name: d.device_name });
+            }
+        }
+        for (const d of unassigned) {
+            list.push({ device_id: d.device_id, device_name: d.device_name });
+        }
+        return list;
+    }, [facilitiesData]);
+
+    // Fetch chart data whenever config changes (not while in edit mode)
+    useEffect(() => {
+        if (editOpen || deviceIds.length === 0) return;
+        setLoading(true);
+        setError(null);
+
+        const start = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const end = new Date().toISOString();
+
+        Promise.all(deviceIds.map(async deviceId => {
+            const result = await getDeviceReadingsByRange(deviceId, fields, start, end);
+            const grouped: Record<string, { timestamp: string; value: number }[]> = {};
+            result.readings.forEach(r => {
+                const seriesKey = `${deviceId}:${r.field}`;
+                if (!grouped[seriesKey]) grouped[seriesKey] = [];
+                grouped[seriesKey].push({ timestamp: r.timestamp.replace(' ', 'T'), value: r.value });
+            });
+            return grouped;
+        }))
+            .then(deviceResponses => {
+                const data: Record<string, { timestamp: string; value: number }[]> = {};
+                const newNameMap: Record<string, string> = {};
+
+                deviceResponses.forEach(seriesGroup => {
+                    for (const [seriesKey, rows] of Object.entries(seriesGroup)) {
+                        data[seriesKey] = rows;
+                        const [deviceId, fieldName] = seriesKey.split(':');
+                        const deviceName = allDevices.find(d => d.device_id === deviceId)?.device_name ?? deviceId;
+                        const fieldLabel = CHART_FIELDS.find(f => f.value === fieldName)?.label ?? fieldName;
+                        newNameMap[seriesKey] = `${deviceName} · ${fieldLabel}`;
+                    }
+                });
+
+                setNameMap(newNameMap);
+                setChartData(mergeChartSeries(data, newNameMap));
+            })
+            .catch(() => setError('Failed to load chart data'))
+            .finally(() => setLoading(false));
+    }, [editOpen, deviceIds.join(','), fields.join(','), allDevices]);
+
+    function toggleDevice(id: string) {
+        const next = deviceIds.includes(id)
+            ? deviceIds.filter(d => d !== id)
+            : [...deviceIds, id];
+        onConfigChange?.({ ...config, deviceIds: next });
+    }
+
+    if (editOpen) {
+        return (
+            <div className="flex flex-col gap-3 h-full overflow-y-auto">
+                {/* Reading selection */}
+                <div>
+                    <p className="text-xs text-gray-400 font-medium mb-1">Reading types:</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                        {CHART_FIELDS.map(f => (
+                            <label key={f.value} className="flex items-center gap-2 cursor-pointer py-1">
+                                <input
+                                    type="checkbox"
+                                    checked={fields.includes(f.value)}
+                                    onChange={() => {
+                                        const nextFields = fields.includes(f.value)
+                                            ? fields.filter(value => value !== f.value)
+                                            : [...fields, f.value];
+                                        onConfigChange?.({ ...config, fields: nextFields, field: undefined });
+                                    }}
+                                    className="accent-indigo-500"
+                                />
+                                <span className="text-xs text-gray-200">{f.label}</span>
+                            </label>
+                        ))}
+                    </div>
+                </div>
+
+                {/* Device multi-select */}
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                    <p className="text-xs text-gray-400 font-medium mb-1">Devices:</p>
+                    {loadingFacilities ? (
+                        <p className="text-xs text-gray-500 animate-pulse">Loading devices…</p>
+                    ) : allDevices.length === 0 ? (
+                        <p className="text-xs text-gray-500">No devices available.</p>
+                    ) : (
+                        <div className="flex flex-col gap-0.5">
+                            {allDevices.map(d => (
+                                <label key={d.device_id} className="flex items-center gap-2 cursor-pointer py-0.5">
+                                    <input
+                                        type="checkbox"
+                                        checked={deviceIds.includes(d.device_id)}
+                                        onChange={() => toggleDevice(d.device_id)}
+                                        className="accent-indigo-500"
+                                    />
+                                    <span className="text-xs text-gray-200 truncate">{d.device_name}</span>
+                                </label>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+        );
+    }
+
+    if (deviceIds.length === 0) {
+        return <div className="text-gray-400 text-sm">No devices selected. Use ⚙ to configure.</div>;
+    }
+
+    if (loading) {
+        return <div className="text-gray-500 text-sm animate-pulse">Loading chart…</div>;
+    }
+
+    if (error) {
+        return <div className="text-red-400 text-sm">{error}</div>;
+    }
+
+    if (chartData.length === 0) {
+        return <div className="text-gray-400 text-sm">No data available for the last 24h.</div>;
+    }
+
+    const deviceNames = Object.values(nameMap);
+    const fieldLabel = fields.length === 1
+        ? CHART_FIELDS.find(f => f.value === fields[0])?.label ?? fields[0]
+        : `${fields.length} readings`;
+    const rangeLabel = '24h';
+
+    return (
+        <div className="flex flex-col h-full gap-1">
+            <p className="text-xs text-gray-400 flex-shrink-0">
+                {fieldLabel} · last {rangeLabel}
+            </p>
+            <div className="flex-1 min-h-0">
+                <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
+                        <XAxis
+                            dataKey="timestamp"
+                            tick={{ fontSize: 9, fill: '#9ca3af' }}
+                            tickFormatter={v => {
+                                const d = new Date(v as string);
+                                return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+                            }}
+                            interval="preserveStartEnd"
+                        />
+                        <YAxis tick={{ fontSize: 9, fill: '#9ca3af' }} width={45} />
+                        <Tooltip
+                            contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px', fontSize: '11px' }}
+                            labelFormatter={v => new Date(v as string).toLocaleString()}
+                        />
+                        <Legend wrapperStyle={{ fontSize: '10px', color: '#d1d5db' }} />
+                        {deviceNames.map((name, i) => (
+                            <Line
+                                key={name}
+                                type="monotone"
+                                dataKey={name}
+                                stroke={CHART_LINE_COLORS[i % CHART_LINE_COLORS.length]}
+                                dot={false}
+                                strokeWidth={1.5}
+                                isAnimationActive={false}
+                            />
+                        ))}
+                    </LineChart>
+                </ResponsiveContainer>
             </div>
         </div>
     );

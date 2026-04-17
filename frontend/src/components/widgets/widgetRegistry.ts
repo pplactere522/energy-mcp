@@ -76,6 +76,14 @@ export const WIDGET_TEMPLATES: WidgetTemplate[] = [
         defaultSize: { w: 6, h: 4, minW: 4, minH: 4 },
         icon: '🗺️',        
     },
+    {
+        type: 'readings_chart',
+        label: 'Readings Chart',
+        description: 'Line chart showing readings over time for one or more devices.',
+        defaultSize: { w: 6, h: 5, minW: 4, minH: 4 },
+        defaultConfig: { deviceIds: [], field: 'readings.voltage.a' },
+        icon: '📈',
+    },
 ];
 
 export function getTemplate(type: string): WidgetTemplate | undefined {
