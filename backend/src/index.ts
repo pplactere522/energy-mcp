@@ -18,6 +18,7 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getRolePermissions, getAllRoles, updateUserRole,
     getAllUsers, setUserStatus, countSuperAdmins, appendAuditLog,
     createResetToken, getResetToken, deleteResetToken, updateUserPassword,
+    createRefreshToken, getRefreshToken, revokeRefreshToken,
     getFacilities, getFacilityById, createFacility, renameFacility, deleteFacility,
     assignDeviceToFacility, getAllDevicesForUser, setMainFacility, getDevicesForFacility,
     getDashboardLayout, upsertDashboardLayout,
@@ -134,10 +135,47 @@ app.post('/auth/login', async (request, reply) => {
 
     const token = app.jwt.sign(
         { uid: user.uid, username: user.username, role: user.role, permissions: getRolePermissions(user.role) },
-        { expiresIn: '24h' }
+        { expiresIn: '15m' }
     );
 
-    return reply.send({ token, username: user.username, uid: user.uid, role: user.role, permissions: getRolePermissions(user.role) });
+    const refreshToken = randomUUID();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    console.log('Creating refresh token:', { uid: user.uid, refreshToken, expiresAt });
+    createRefreshToken(user.uid, refreshToken, expiresAt);
+
+    return reply.send({ token, refreshToken, username: user.username, uid: user.uid, role: user.role, permissions: getRolePermissions(user.role) });
+});
+
+// POST /auth/refresh
+app.post('/auth/refresh', async (request, reply) => {
+    const { refreshToken } = request.body as { refreshToken: string };
+    if (!refreshToken) return reply.status(400).send({ error: 'Refresh token required' });
+
+    const stored = getRefreshToken(refreshToken);
+    if (!stored || stored.revoked || new Date(stored.expires_at) < new Date()) {
+        return reply.status(401).send({ error: 'Invalid or expired refresh token' });
+    }
+
+    const user = getUserById(stored.uid);
+    if (!user || user.active === 0) return reply.status(401).send({ error: 'User not found or inactive' });
+
+    const newToken = app.jwt.sign(
+        { uid: user.uid, username: user.username, role: user.role, permissions: getRolePermissions(user.role) },
+        { expiresIn: '1h' }
+    );
+    console.log('Refresh token valid, issuing new token for user:', user.username);
+
+    return reply.send({ token: newToken });
+});
+
+// POST /auth/logout
+app.post('/auth/logout', async (request, reply) => {
+    const { refreshToken } = request.body as { refreshToken?: string };
+    if (refreshToken) {
+        console.log('Revoking refresh token:', refreshToken);
+        revokeRefreshToken(refreshToken);
+    }
+    return reply.send({ message: 'Logged out' });
 });
 
 // GET /auth/me

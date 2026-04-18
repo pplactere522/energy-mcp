@@ -6,7 +6,7 @@
 - [x] Add user-initiated reset password feature (forgot/reset password flow)
 - [ ] OAuth support - Allow users to create accounts with google/github etc...
 - [x] Logout when token expires
-- [ ] Refresh token - Implement refresh token system.  On login also generate a refresh token
+- [x] Refresh token - Implement refresh token system.  On login also generate a refresh token
 - [ ] Reset user passwords from admin page
 
 ## Feature Queue (from newchat_prompt.md)
@@ -48,7 +48,7 @@
 ## Known Issues / Gotchas
 - [ ] Health scores all show 1/10 due to high seeded anomaly data — cosmetic for now
 - [ ] New registered users have no devices (device assignment is a future admin feature)
-- [ ] `process_get_devices` in `server_db.py` may still reference `meters` table — should be `devices`
+- [x] `process_get_devices` in `server_db.py` may still reference `meters` table — should be `devices`
 - [ ] Root `readings.db` is stale — always use `backend/db/readings.db`
 - [ ] venv is in root, not backend/
 - [ ] Python timestamps: use `.replace(' ', 'T')` before `new Date()` in JS

@@ -502,7 +502,9 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 ### Auth
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/auth/login` | — | Login; returns JWT + user info + permissions |
+| POST | `/auth/login` | — | Login; returns JWT + refresh token + user info + permissions |
+| POST | `/auth/refresh` | — | Accepts a refresh token and issues a new access JWT |
+| POST | `/auth/logout` | — | Revokes the provided refresh token |
 | GET | `/auth/me` | ✓ | Returns current user |
 | POST | `/auth/register` | `manage:users` | Create new user (role defaults to `viewer` for public) |
 | POST | `/auth/forgot-password` | — | Sends password reset email |
@@ -1064,7 +1066,7 @@ Stores `{ username, uid, role, permissions }` in React state AND `localStorage`.
 - **Waveform**: `GET /device/:id/waveform/:waveId` → sample arrays → SVG polyline chart rendered in browser
 
 ### Token Storage
-JWT stored in `localStorage` and module-level variable. `api.ts` exports `setToken`, `getToken`, `clearToken`.
+JWT stored in `localStorage` and module-level variable. Refresh token is also stored in `localStorage` and used to transparently refresh the access token when it expires. `api.ts` exports `setToken`, `getToken`, `clearToken`, and refresh token helpers.
 
 ---
 

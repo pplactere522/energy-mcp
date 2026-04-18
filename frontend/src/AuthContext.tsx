@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react';
-import { getToken, clearToken } from './api';
+import { getToken, clearToken, setRefreshToken, clearRefreshToken, getRefreshTokenValue, logoutrequest } from './api';
 import { setLogoutHandler } from './api';
 
 export type UserRole = 'super_admin' | 'operations_admin' | 'analyst' | 'viewer';
@@ -13,7 +13,7 @@ interface User {
 
 interface AuthContextType {
     user: User | null;
-    login: (token: string, username: string, uid: string, role: UserRole, permissions: string[]) => void;
+    login: (token: string, username: string, uid: string, role: UserRole, permissions: string[], refreshToken?: string) => void;
     logout: () => void;
     hasPermission: (permission: string) => boolean;
     loading: boolean;
@@ -37,12 +37,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
     }, []);
 
-    function login(token: string, username: string, uid: string, role: UserRole, permissions: string[]) {
+    function login(token: string, username: string, uid: string, role: UserRole, permissions: string[], refreshToken?: string) {
         localStorage.setItem('token', token);
         localStorage.setItem('username', username);
         localStorage.setItem('uid', uid);
         localStorage.setItem('role', role);
         localStorage.setItem('permissions', JSON.stringify(permissions));
+        if (refreshToken) setRefreshToken(refreshToken);
         setUser({ username, uid, role, permissions });
     }
 
@@ -53,7 +54,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     function logout() {
         console.log('Logging out user');
+        const refreshToken = getRefreshTokenValue();
+        logoutrequest(refreshToken).catch(() => {});
         clearToken();
+        clearRefreshToken();
         localStorage.removeItem('username');
         localStorage.removeItem('uid');
         localStorage.removeItem('role');

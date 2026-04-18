@@ -4,6 +4,24 @@ import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, A
 const API_URL = 'http://localhost:8000';
 
 let authToken: string | null = null;
+let refreshTokenValue: string | null = null;
+
+export function setRefreshToken(token: string) {
+    refreshTokenValue = token;
+    localStorage.setItem('refreshToken', token);
+}
+
+export function getRefreshTokenValue(): string | null {
+    if (!refreshTokenValue) {
+        refreshTokenValue = localStorage.getItem('refreshToken');
+    }
+    return refreshTokenValue;
+}
+
+export function clearRefreshToken() {
+    refreshTokenValue = null;
+    localStorage.removeItem('refreshToken');
+}
 
 let logoutHandler: (() => void) | null = null;
 export function setLogoutHandler(fn: () => void) {
@@ -14,7 +32,30 @@ async function apiFetch(input: RequestInfo, init?: RequestInit): Promise<Respons
     let response = await fetch(input, init);
 
     if (response.status === 401) {
-        if (logoutHandler) logoutHandler(); 
+        // Attempt token refresh before giving up
+        const storedRefreshToken = getRefreshTokenValue();
+        if (storedRefreshToken) {
+            const refreshRes = await fetch(`${API_URL}/auth/refresh`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refreshToken: storedRefreshToken }),
+            });
+            if (refreshRes.ok) {
+                const refreshData = await refreshRes.json();
+                setToken(refreshData.token);
+                // Retry original request with new token
+                const retryInit: RequestInit = {
+                    ...init,
+                    headers: {
+                        ...init?.headers,
+                        Authorization: `Bearer ${refreshData.token}`,
+                    },
+                };
+                return fetch(input, retryInit);
+            }
+        }
+        // Refresh failed or no refresh token — force logout
+        if (logoutHandler) logoutHandler();
         throw new Error('Unauthorized. Please log in again.');
     }
     return response;
@@ -47,6 +88,7 @@ export async function loginrequest(username: string, password: string) {
 
     const data = await response.json();
     setToken(data.token);
+    if (data.refreshToken) setRefreshToken(data.refreshToken);
     return data;
 }
 
@@ -88,6 +130,20 @@ export async function resetPassword(token: string, password: string): Promise<vo
     if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error ?? 'Reset failed');
+    }
+}
+
+export async function logoutrequest(refreshToken?: string | null): Promise<void> {
+    if (!refreshToken) return;
+
+    try {
+        await fetch(`${API_URL}/auth/logout`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refreshToken }),
+        });
+    } catch (err) {
+        console.warn('Logout request failed', err);
     }
 }
 

@@ -183,6 +183,44 @@ export function initDB() {
     initPasswordResetTable();
     initFacilitiesTable();
     initDashboardTable();
+    initRefreshTokenTable();
+}
+
+function initRefreshTokenTable() {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS refresh_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT NOT NULL,
+        token TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        revoked INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )`);
+}
+
+export function createRefreshToken(uid: string, token: string, expiresAt: string): void {
+    db.prepare(
+        `INSERT INTO refresh_tokens (uid, token, expires_at) VALUES (?, ?, ?)`
+    ).run(uid, token, expiresAt);
+} 
+
+export function getRefreshToken(token: string): { uid: string; token: string; expires_at: string; revoked: number } | undefined {  
+    return db.prepare(
+        `SELECT uid, token, expires_at, revoked FROM refresh_tokens WHERE token = ?`
+    ).get(token) as { uid: string; token: string; expires_at: string; revoked: number } | undefined;
+}
+
+export function revokeRefreshToken(token: string): void {
+    db.prepare(
+        `UPDATE refresh_tokens SET revoked = 1 WHERE token = ?`
+    ).run(token);
+}
+
+export function deleteExpiredRefreshTokens(): void { 
+    const now = new Date().toISOString();
+    db.prepare(
+        `DELETE FROM refresh_tokens WHERE expires_at <= ? OR revoked = 1`
+    ).run(now);
 }
 
 function initDashboardTable() {

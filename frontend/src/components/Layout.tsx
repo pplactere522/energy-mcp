@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router-dom";
 import { type JSX } from "react";
-import { clearToken } from "../api";
 import { useAuth } from "../AuthContext";
 import SidebarNavLink from "./SidebarNavLink";
 import SizebarNavGroup from "./SidebarNavGroup";
@@ -11,10 +10,10 @@ interface LayoutProps {
 
 export default function Layout({ children }: LayoutProps): JSX.Element {
     const navigate = useNavigate();
-    const { user, hasPermission } = useAuth();
+    const { user, logout, hasPermission } = useAuth();
 
     function handleLogout() {
-        clearToken();
+        logout();
         navigate('/login');
     }
 
