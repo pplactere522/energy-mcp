@@ -23,7 +23,8 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     assignDeviceToFacility, getAllDevicesForUser, setMainFacility, getDevicesForFacility,
     getDashboardLayout, upsertDashboardLayout,
     getFacilityStatsById, createDemoDeviceWithSeed, deleteOwnedMeter,
-    updateFacilityRatePerKwh, getDeviceWattReadingsForFacility, getReadingsByFieldsAndRange } from './db.js';
+    updateFacilityRatePerKwh, getDeviceWattReadingsForFacility, getReadingsByFieldsAndRange,
+    getUserByOAuthProvider, linkOAuthToUser, createOAuthUser } from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
@@ -266,6 +267,181 @@ app.post('/auth/reset-password', async (request, reply) => {
     deleteResetToken(token);
 
     return reply.send({ message: 'Password updated successfully' });
+});
+
+// ─────────────────────────────────────────────
+// OAuth — Authorization Code flow
+// ─────────────────────────────────────────────
+// State store: maps a one-time random value → expiry timestamp to prevent CSRF.
+const oauthStateStore = new Map<string, number>();
+setInterval(() => {
+    const now = Date.now();
+    for (const [s, exp] of oauthStateStore) {
+        if (exp < now) oauthStateStore.delete(s);
+    }
+}, 5 * 60 * 1000);
+
+// GET /auth/oauth/:provider  — redirect browser to provider
+app.get('/auth/oauth/:provider', async (request, reply) => {
+    const { provider } = request.params as { provider: string };
+    const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
+    const state = randomUUID();
+    oauthStateStore.set(state, Date.now() + 10 * 60 * 1000);
+    const redirectUri = `${backendUrl}/auth/oauth/${provider}/callback`;
+
+    if (provider === 'google') {
+        const clientId = process.env.GOOGLE_CLIENT_ID;
+        if (!clientId) return reply.status(503).send({ error: 'Google OAuth not configured' });
+        const params = new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            response_type: 'code',
+            scope: 'openid email profile',
+            state,
+            access_type: 'online',
+        });
+        return reply.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
+    }
+
+    if (provider === 'github') {
+        const clientId = process.env.GITHUB_CLIENT_ID;
+        if (!clientId) return reply.status(503).send({ error: 'GitHub OAuth not configured' });
+        const params = new URLSearchParams({
+            client_id: clientId,
+            redirect_uri: redirectUri,
+            scope: 'user:email',
+            state,
+        });
+        return reply.redirect(`https://github.com/login/oauth/authorize?${params}`);
+    }
+
+    return reply.status(400).send({ error: 'Unsupported provider' });
+});
+
+// GET /auth/oauth/:provider/callback  — exchange code, issue local session
+app.get('/auth/oauth/:provider/callback', async (request, reply) => {
+    const { provider } = request.params as { provider: string };
+    const { code, state, error: providerError } = request.query as { code?: string; state?: string; error?: string };
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const backendUrl = process.env.BACKEND_URL || 'http://localhost:8000';
+    const redirectUri = `${backendUrl}/auth/oauth/${provider}/callback`;
+
+    const fail = (msg: string) =>
+        reply.redirect(`${frontendUrl}/oauth-callback?error=${encodeURIComponent(msg)}`);
+
+    if (providerError) return fail(providerError);
+    if (!code || !state) return fail('Missing code or state');
+
+    const stateExp = oauthStateStore.get(state);
+    if (!stateExp || stateExp < Date.now()) return fail('Invalid or expired OAuth state');
+    oauthStateStore.delete(state);
+
+    try {
+        let oauthId: string;
+        let email: string;
+        let username: string;
+
+        if (provider === 'google') {
+            const clientId = process.env.GOOGLE_CLIENT_ID;
+            const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+            if (!clientId || !clientSecret) return fail('Google OAuth not configured');
+
+            const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' }).toString(),
+            });
+            const tokenData = await tokenRes.json() as { access_token?: string };
+            if (!tokenData.access_token) return fail('Failed to obtain access token from Google');
+
+            const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                headers: { Authorization: `Bearer ${tokenData.access_token}` },
+            });
+            const profile = await profileRes.json() as { sub: string; email: string; email_verified: boolean; given_name?: string; name?: string };
+            if (!profile.email_verified) return fail('Google account email is not verified');
+
+            oauthId = profile.sub;
+            email = profile.email.toLowerCase();
+            username = (profile.given_name || profile.name || email.split('@')[0]).replace(/\s+/g, '').slice(0, 50);
+
+        } else if (provider === 'github') {
+            const clientId = process.env.GITHUB_CLIENT_ID;
+            const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+            if (!clientId || !clientSecret) return fail('GitHub OAuth not configured');
+
+            const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+                body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri }).toString(),
+            });
+            const tokenData = await tokenRes.json() as { access_token?: string };
+            if (!tokenData.access_token) return fail('Failed to obtain access token from GitHub');
+
+            const profileRes = await fetch('https://api.github.com/user', {
+                headers: { Authorization: `Bearer ${tokenData.access_token}`, 'User-Agent': 'EnergyMCP/1.0' },
+            });
+            const profile = await profileRes.json() as { id: number; login: string };
+
+            const emailsRes = await fetch('https://api.github.com/user/emails', {
+                headers: { Authorization: `Bearer ${tokenData.access_token}`, 'User-Agent': 'EnergyMCP/1.0' },
+            });
+            const emails = await emailsRes.json() as { email: string; primary: boolean; verified: boolean }[];
+            const primaryEmail = emails.find(e => e.primary && e.verified);
+            if (!primaryEmail) return fail('No verified primary email found on GitHub account');
+
+            oauthId = String(profile.id);
+            email = primaryEmail.email.toLowerCase();
+            username = (profile.login || email.split('@')[0]).slice(0, 50);
+
+        } else {
+            return fail('Unsupported provider');
+        }
+
+        // Resolve or create local user
+        let user = getUserByOAuthProvider(provider, oauthId);
+        if (!user) {
+            const existingByEmail = getUserByEmail(email);
+            if (existingByEmail) {
+                // Verified email matches an existing account — link the provider
+                linkOAuthToUser(existingByEmail.uid, provider, oauthId);
+                user = getUserById(existingByEmail.uid)!;
+            } else {
+                // New user — ensure unique username
+                let finalUsername = username;
+                if (getUserByUsername(finalUsername)) {
+                    finalUsername = `${username}_${randomUUID().slice(0, 4)}`;
+                }
+                const uid = randomUUID();
+                createOAuthUser(uid, finalUsername, email, provider, oauthId, 'viewer');
+                user = getUserById(uid)!;
+            }
+        }
+
+        if (!user) return fail('Failed to create or retrieve user account');
+        if (user.active === 0) return fail('This account has been deactivated');
+
+        const token = app.jwt.sign(
+            { uid: user.uid, username: user.username, role: user.role, permissions: getRolePermissions(user.role) },
+            { expiresIn: '15m' }
+        );
+        const refreshToken = randomUUID();
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+        createRefreshToken(user.uid, refreshToken, expiresAt);
+
+        const params = new URLSearchParams({
+            token,
+            refreshToken,
+            username: user.username,
+            uid: user.uid,
+            role: user.role,
+            permissions: JSON.stringify(getRolePermissions(user.role)),
+        });
+        return reply.redirect(`${frontendUrl}/oauth-callback?${params}`);
+
+    } catch (err) {
+        console.error('OAuth callback error:', err);
+        return fail('An error occurred during authentication');
+    }
 });
 
 // GET /devices

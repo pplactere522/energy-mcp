@@ -10,6 +10,9 @@ export interface User {
     main_facility_id?: string | null;
     active: number;
     created_at: string;
+    oauth_provider?: string | null;
+    oauth_provider_id?: string | null;
+    email_verified?: number;
 }
 
 export interface Role {

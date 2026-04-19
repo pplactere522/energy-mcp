@@ -1,7 +1,7 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
 import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser, FacilityRecord, AdminDevice, MyDeviceListItem } from "./utilities/apiUtils";
 
-const API_URL = 'http://localhost:8000';
+export const API_URL = 'http://localhost:8000';
 
 let authToken: string | null = null;
 let refreshTokenValue: string | null = null;

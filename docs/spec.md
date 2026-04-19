@@ -102,6 +102,7 @@ energy-mcp/
 │       │   ├── Register.tsx
 │       │   ├── ForgotPassword.tsx
 │       │   ├── ResetPassword.tsx
+│       │   ├── OAuthCallback.tsx    ← Receives OAuth redirect, finalises login, navigates to /dashboard
 │       │   ├── Layout.tsx           ← Sidebar + header shell
 │       │   ├── Facility.tsx         ← Facility overview with device cards
 │       │   ├── Device.tsx           ← Single device detail (sparklines, waveform)
@@ -222,6 +223,17 @@ TWILIO_PHONE_NUMBER=+1xxx
 
 # Frontend URL (used in password reset emails)
 FRONTEND_URL=http://localhost:5173
+
+# OAuth — Google (Authorization Code flow)
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# OAuth — GitHub (Authorization Code flow)
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+
+# Backend public URL (used to build OAuth redirect URIs)
+BACKEND_URL=http://localhost:8000
 ```
 
 Python servers read `JWT_SECRET` from environment using `os.getenv("JWT_SECRET", "dev-secret-change-in-production")`.
@@ -237,10 +249,13 @@ CREATE TABLE users (
     uid           TEXT NOT NULL,
     username      TEXT NOT NULL UNIQUE,
     email         TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
+    password_hash TEXT NOT NULL,   -- 'oauth:no-password' for OAuth-only accounts
     role          TEXT NOT NULL DEFAULT 'viewer',
     active        INTEGER NOT NULL DEFAULT 1,
-    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    oauth_provider    TEXT,        -- 'google' | 'github' | NULL
+    oauth_provider_id TEXT,        -- provider's stable user ID
+    email_verified    INTEGER NOT NULL DEFAULT 0
 );
 ```
 
@@ -509,6 +524,13 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 | POST | `/auth/register` | `manage:users` | Create new user (role defaults to `viewer` for public) |
 | POST | `/auth/forgot-password` | — | Sends password reset email |
 | POST | `/auth/reset-password` | — | Resets password via token |
+| GET | `/auth/oauth/:provider` | — | Start OAuth flow; provider = `google` \| `github`; redirects browser to provider |
+| GET | `/auth/oauth/:provider/callback` | — | Provider callback; exchanges code, issues local JWT; redirects to `/oauth-callback` |
+
+### Summary
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/summary/recent` | ✓ | Returns activity counts since a given timestamp. Query param: `since=<ISO>` (default: last 24 h). Returns `{ since, counts: { pqEvents, waveforms, alerts, smartAlerts, scheduledReports, adminActions } }`. |
 
 ### Device & Facility
 | Method | Path | Auth | Description |
@@ -963,7 +985,7 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 ### Available Widgets
 | Type | Label | Description |
 |---|---|---|
-| `welcome` | Welcome | Welcome message and quick navigation buttons |
+| `welcome` | Welcome | Welcome message, last-visit activity summary, and quick navigation buttons |
 | `facility_summary` | Facility Summary | Anomalies, PQ event counts, device count |
 | `device` | Device | Single device card (stats + sparkline trends) |
 | `device_health` | Device Health | Health score bar for all monitored devices |
@@ -1016,6 +1038,7 @@ The landing page features a fully configurable dashboard, inspired by the AWS Co
 | `/register` | `Register` | — |
 | `/forgot-password` | `ForgotPassword` | — |
 | `/reset-password` | `ResetPassword` | — |
+| `/oauth-callback` | `OAuthCallback` | — |
 | `/facility` | `Facility` | authenticated |
 | `/device/:deviceId` | `Device` | authenticated |
 | `/chat` | `Chat` | `run:chat` |
@@ -1066,7 +1089,12 @@ Stores `{ username, uid, role, permissions }` in React state AND `localStorage`.
 - **Waveform**: `GET /device/:id/waveform/:waveId` → sample arrays → SVG polyline chart rendered in browser
 
 ### Token Storage
-JWT stored in `localStorage` and module-level variable. Refresh token is also stored in `localStorage` and used to transparently refresh the access token when it expires. `api.ts` exports `setToken`, `getToken`, `clearToken`, and refresh token helpers.
+JWT stored in `localStorage` and module-level variable. Refresh token is also stored in `localStorage` and used to transparently refresh the access token when it expires. `api.ts` exports `setToken`, `getToken`, `clearToken`, `API_URL`, and refresh token helpers.
+
+`API_URL` is exported so frontend components (e.g. `Login.tsx`) can build OAuth start URLs like `${API_URL}/auth/oauth/google`.
+
+### Last-Visit Tracking
+`localStorage['lastVisitAt:<uid>']` (ISO string) — written on explicit logout and on `beforeunload` for the authenticated UID. On the next login the `WelcomeWidget` reads the user-specific key, calls `GET /summary/recent?since=<value>`, and displays activity counts since that timestamp. If the key is absent (first-ever visit or first browser session for that user), the widget defaults to the last 24 hours.
 
 ---
 

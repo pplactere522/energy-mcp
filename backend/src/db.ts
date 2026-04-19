@@ -555,6 +555,15 @@ function initUsersTable() {
     if (!cols.includes('main_facility_id')) {
         db.exec(`ALTER TABLE users ADD COLUMN main_facility_id TEXT`);
     }
+    if (!cols.includes('oauth_provider')) {
+        db.exec(`ALTER TABLE users ADD COLUMN oauth_provider TEXT`);
+    }
+    if (!cols.includes('oauth_provider_id')) {
+        db.exec(`ALTER TABLE users ADD COLUMN oauth_provider_id TEXT`);
+    }
+    if (!cols.includes('email_verified')) {
+        db.exec(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`);
+    }
 }
 
 function initDigestTable() {
@@ -637,6 +646,30 @@ export function createUser(
         INSERT INTO users (uid, username, email, password_hash, role)
         VALUES (?, ?, ?, ?, ?)
     `).run(uid, username, email, passwordHash, role);
+}
+
+export function getUserByOAuthProvider(provider: string, providerId: string): User | undefined {
+    return db.prepare('SELECT * FROM users WHERE oauth_provider = ? AND oauth_provider_id = ?')
+        .get(provider, providerId) as User | undefined;
+}
+
+export function linkOAuthToUser(uid: string, provider: string, providerId: string): void {
+    db.prepare('UPDATE users SET oauth_provider = ?, oauth_provider_id = ?, email_verified = 1 WHERE uid = ?')
+        .run(provider, providerId, uid);
+}
+
+export function createOAuthUser(
+    uid: string,
+    username: string,
+    email: string,
+    provider: string,
+    providerId: string,
+    role: UserRole = 'viewer'
+): void {
+    db.prepare(`
+        INSERT INTO users (uid, username, email, password_hash, role, oauth_provider, oauth_provider_id, email_verified)
+        VALUES (?, ?, ?, 'oauth:no-password', ?, ?, ?, 1)
+    `).run(uid, username, email, role, provider, providerId);
 }
 
 export function getFacilitySummaryData(uid: string): {

@@ -19,6 +19,7 @@ import Compare from './components/Compare';
 import Register from './components/Register';
 import ForgotPassword from './components/ForgotPassword';
 import ResetPassword from './components/ResetPassword';
+import OAuthCallback from './components/OAuthCallback';
 import Health from './components/Health';
 import EnergyCost from './components/EnergyCost';
 import RequirePermission from './components/RequirePermission';
@@ -61,6 +62,7 @@ export default function App() {
                     <Route path='/register' element={<Register />} />
                     <Route path='/forgot-password' element={<ForgotPassword />} />
                     <Route path='/reset-password' element={<ResetPassword />} />
+                    <Route path='/oauth-callback' element={<OAuthCallback />} />
 
                     <Route
                         path="/dashboard"

@@ -4,7 +4,7 @@
 ## Security & Auth
 - [ ] Implement forced password reset on first login for users created with a temporary password (mark user as requiring reset, force change on login)
 - [x] Add user-initiated reset password feature (forgot/reset password flow)
-- [ ] OAuth support - Allow users to create accounts with google/github etc...
+- [x] OAuth support - Allow users to create accounts with google/github etc...
 - [x] Logout when token expires
 - [x] Refresh token - Implement refresh token system.  On login also generate a refresh token
 - [ ] Reset user passwords from admin page
@@ -33,6 +33,7 @@
 - [ ] Anomaly timeline (deferred)
 - [ ] MCP tool for what-if analysis
 - [ ] Smart alerts: AI-driven notifications for predicted outages, high usage, or billing spikes
+- [ ] What happened? List of events since the last login
 
 ## Portfolio & Experience Features
 - [ ] Advanced data visualization (interactive, real-time, customizable dashboards)
