@@ -103,3 +103,12 @@ export interface MyDeviceListItem {
     last_seen: string;
     facility_id: string | null;
 }
+
+export interface SummaryRecentCounts {
+    pqEvents: number;
+    waveforms: number;
+    alerts: number;
+    smartAlerts: number;
+    scheduledReports: number;
+    adminActions: number;
+}

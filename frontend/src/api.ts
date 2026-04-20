@@ -1,5 +1,5 @@
 import type { DeviceHealthScore } from "./utilities/DeviceData";
-import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser, FacilityRecord, AdminDevice, MyDeviceListItem } from "./utilities/apiUtils";
+import type { SettingsData, CompareData, EnergyCostResult, DigestSubscription, AlertConfig, SmartAlertConfig, ScheduledReportConfig, AdminUser, FacilityRecord, AdminDevice, MyDeviceListItem, SummaryRecentCounts } from "./utilities/apiUtils";
 
 export const API_URL = 'http://localhost:8000';
 
@@ -380,16 +380,30 @@ export async function fetchCompareReadings(
 
     if(!response.ok) throw new Error('Field to fetch comparison data');
     return response.json();
- }
+}
 
- export async function fetchFacilitySummary(): Promise<{ summary: string; data: any }> {
+export async function fetchSummaryRecent(since?: string): Promise<{ since: string; counts: SummaryRecentCounts }> {
+    const url = since 
+    ?  `${API_URL}/summary/recent?since=${encodeURIComponent(since)}`
+    : `${API_URL}/summary/recent`;
+
+    console.log('Fetching recent summary counts with URL:', url);
+    const res = await apiFetch(url, {
+        headers: { Authorization: `Bearer ${getToken()}` },
+    });
+
+    if (!res.ok) throw new Error('Failed to fetch recent summary');
+    return res.json();
+}
+
+export async function fetchFacilitySummary(): Promise<{ summary: string; data: any }> {
     const res = await apiFetch(`${API_URL}/facility/summary`, {
         headers: { Authorization: `Bearer ${getToken()}`},
     });
 
     if(!res.ok) throw new Error('Failed to fetch summary');
     return res.json();
- }
+}
 
 export async function fetchFacilitySummaryById(facilityId: string): Promise<{ data: {
     facilityName: string;

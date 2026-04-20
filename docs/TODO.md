@@ -33,7 +33,7 @@
 - [ ] Anomaly timeline (deferred)
 - [ ] MCP tool for what-if analysis
 - [ ] Smart alerts: AI-driven notifications for predicted outages, high usage, or billing spikes
-- [ ] What happened? List of events since the last login
+- [x] What happened? List of events since the last login
 
 ## Portfolio & Experience Features
 - [ ] Advanced data visualization (interactive, real-time, customizable dashboards)

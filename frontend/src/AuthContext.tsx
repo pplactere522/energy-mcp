@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { getToken, clearToken, setRefreshToken, clearRefreshToken, getRefreshTokenValue, logoutrequest } from './api';
 import { setLogoutHandler } from './api';
 
@@ -56,6 +56,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.log('Logging out user');
         const refreshToken = getRefreshTokenValue();
         logoutrequest(refreshToken).catch(() => {});
+        if (user?.uid) {
+            localStorage.setItem(`lastVisitAt:${user.uid}`, new Date().toISOString());
+        }
         clearToken();
         clearRefreshToken();
         localStorage.removeItem('username');
@@ -64,6 +67,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem('permissions');
         setUser(null);
     }
+
+    // Save lastVisitAt when user closes or navigates away
+    const saveLastVisit = useCallback(() => {
+        if (user?.uid) {
+            localStorage.setItem(`lastVisitAt:${user.uid}`, new Date().toISOString());
+        }
+    }, [user]);
+
+    useEffect(() => {
+        window.addEventListener('beforeunload', saveLastVisit);
+        return () => window.removeEventListener('beforeunload', saveLastVisit);
+    }, [saveLastVisit]);
 
     function hasPermission(permission: string): boolean {
         return user?.permissions.includes(permission) ?? false;

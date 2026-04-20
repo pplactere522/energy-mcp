@@ -4,10 +4,11 @@ import { useAuth } from '../../AuthContext';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import { useChat } from '../../hooks/useChat';
 import { useA2AChat } from '../../hooks/useA2AChat';
-import { fetchFacilitySummary, getDeviceReadings, getDeviceReadingsByRange, getFacilityData, fetchFacilitySummaryById } from '../../api';
+import { fetchFacilitySummary, getDeviceReadings, getDeviceReadingsByRange, getFacilityData, fetchFacilitySummaryById, fetchSummaryRecent } from '../../api';
 import type { Device, ReadingsResponse } from '../../utilities/DeviceData';
 import { formatReadingWithUnit, formatReading } from '../../utilities/SparkUtils';
 import ChatMessages from '../ChatMessages';
+import type { SummaryRecentCounts } from '../../utilities/apiUtils';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid,
     Tooltip, Legend, ResponsiveContainer,
@@ -19,6 +20,43 @@ import { CHART_FIELDS, CHART_LINE_COLORS } from '../../utilities/chartUtils';
 export function WelcomeWidget() {
     const { user } = useAuth();
     const navigate = useNavigate();
+    const [summary, setSummary] = useState<SummaryRecentCounts | null>(null);
+    const [sinceLabel, setSinceLabel] = useState<string>('');
+
+    useEffect(() => {
+        if (!user?.uid) return;
+
+        const key = `lastVisitAt:${user.uid}`;
+        const stored = localStorage.getItem(key);
+        const since = stored ?? new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+        if (stored) {
+            const d = new Date(stored);
+            setSinceLabel(
+                d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) +
+                ' at ' +
+                d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+            );
+        } else {
+            setSinceLabel('the last 24 hours');
+        }
+
+        fetchSummaryRecent(since)
+            .then(res => setSummary(res.counts))
+            .catch(() => setSummary(null));
+    }, [user?.uid]);
+
+
+    const summaryItems = summary
+        ? [
+            { label: 'PQ events', value: summary.pqEvents },
+            { label: 'Waveforms', value: summary.waveforms },
+            { label: 'Alerts created', value: summary.alerts },
+            { label: 'Smart alerts', value: summary.smartAlerts },
+            { label: 'Reports scheduled', value: summary.scheduledReports },
+            { label: 'Admin actions', value: summary.adminActions },
+          ].filter(i => i.value > 0)
+        : [];
 
     return (
         <div className="flex flex-col gap-3 h-full justify-between">
@@ -30,6 +68,24 @@ export function WelcomeWidget() {
                     Energy monitoring platform — ready to explore your data.
                 </p>
             </div>
+
+            {summary !== null && (
+                <div className="text-xs text-gray-400">
+                    <p className="font-medium text-gray-300 mb-1">Since your last visit on {sinceLabel}:</p>
+                    {summaryItems.length > 0 ? (
+                        <ul className="space-y-0.5">
+                            {summaryItems.map(item => (
+                                <li key={item.label} className="flex justify-between gap-4">
+                                    <span>{item.label}</span>
+                                    <span className="text-white font-semibold">{item.value}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="text-gray-500 italic">No new activity.</p>
+                    )}
+                </div>
+            )}
             <div className="flex gap-2 flex-wrap">
                 <button
                     onClick={() => navigate('/facility')}

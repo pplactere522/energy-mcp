@@ -24,7 +24,8 @@ import { initDB, getUserByUsername, getUserById, getUserByEmail, createUser,
     getDashboardLayout, upsertDashboardLayout,
     getFacilityStatsById, createDemoDeviceWithSeed, deleteOwnedMeter,
     updateFacilityRatePerKwh, getDeviceWattReadingsForFacility, getReadingsByFieldsAndRange,
-    getUserByOAuthProvider, linkOAuthToUser, createOAuthUser } from './db.js';
+    getUserByOAuthProvider, linkOAuthToUser, createOAuthUser, 
+    getRecentSummaryCounts} from './db.js';
 import type { UserRole } from './utilities/db_utils.js';
 import { get_readings, getAIResponse } from './utilities/endpoint_utils'
 import { requirePermission } from './middleware/authorize.js';
@@ -442,6 +443,19 @@ app.get('/auth/oauth/:provider/callback', async (request, reply) => {
         console.error('OAuth callback error:', err);
         return fail('An error occurred during authentication');
     }
+});
+
+// GET /summary/recent?since=<ISO>  — counts of activity since a given timestamp
+app.get('/summary/recent', { preHandler: [authenticate, requirePermission('read:facility')] }, async (request, reply) => {
+    const user = request.user as { username: string; uid: string };
+    const { since } = request.query as { since?: string };
+
+    // Default to last 24 hours if no timestamp provided
+    const sinceTs = since ?? new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+    console.log(`Fetching recent summary counts for user ${user.username} since ${sinceTs}`);
+    const counts = getRecentSummaryCounts(user.uid, sinceTs);
+    return { since: sinceTs, counts };
 });
 
 // GET /devices

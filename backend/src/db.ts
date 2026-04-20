@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert, Facility, DashboardLayout } from './utilities/db_utils';
+import type { User, UserRole, Role, MeterInfo, DigestSubscription, Alert, ScheduledReport, SmartAlert, Facility, DashboardLayout, RecentSummaryCounts } from './utilities/db_utils';
 
 const db = new Database(path.join(process.cwd(), 'db', 'readings.db'));
 
@@ -1283,4 +1283,32 @@ export function deleteOwnedMeter(uid: string, deviceId: string): boolean {
     });
     txn();
     return true;
+}
+
+export function getRecentSummaryCounts(uid: string, since: string): RecentSummaryCounts {
+    const pqEvents = (db.prepare(
+        `SELECT COUNT(*) as c FROM pq_log WHERE uid = ? AND start_time >= ?`
+    ).get(uid, since) as { c: number }).c;
+
+    const waveforms = (db.prepare(
+        `SELECT COUNT(*) as c FROM wave_log WHERE uid = ? AND trigger_time >= ?`
+    ).get(uid, since) as { c: number }).c;
+
+    const alerts = (db.prepare(
+        `SELECT COUNT(*) as c FROM alerts WHERE uid = ? AND created_at >= ?`
+    ).get(uid, since) as { c: number }).c;
+
+    const smartAlerts = (db.prepare(
+        `SELECT COUNT(*) as c FROM smart_alerts WHERE uid = ? AND created_at >= ?`
+    ).get(uid, since) as { c: number }).c;
+
+    const scheduledReports = (db.prepare(
+        `SELECT COUNT(*) as c FROM scheduled_reports WHERE uid = ? AND created_at >= ?`
+    ).get(uid, since) as { c: number }).c;
+
+    const adminActions = (db.prepare(
+        `SELECT COUNT(*) as c FROM audit_log WHERE actor_uid = ? AND created_at >= ?`
+    ).get(uid, since) as { c: number }).c;
+
+    return { pqEvents, waveforms, alerts, smartAlerts, scheduledReports, adminActions };
 }

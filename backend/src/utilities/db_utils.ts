@@ -84,3 +84,12 @@ export interface DashboardLayout {
     layout_json: string;
     updated_at: string;
 }
+
+export interface RecentSummaryCounts {
+    pqEvents: number;
+    waveforms: number;
+    alerts: number;
+    smartAlerts: number;
+    scheduledReports: number;
+    adminActions: number;
+}

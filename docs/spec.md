@@ -530,7 +530,7 @@ All protected routes require `Authorization: Bearer <JWT>` header.
 ### Summary
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/summary/recent` | ✓ | Returns activity counts since a given timestamp. Query param: `since=<ISO>` (default: last 24 h). Returns `{ since, counts: { pqEvents, waveforms, alerts, smartAlerts, scheduledReports, adminActions } }`. |
+| GET | `/summary/recent` | ✓ | Returns activity counts since a given timestamp. Query param: `since=<ISO>` (default: last 24 h). Returns `{ since, counts: { pqEvents, waveforms, alerts, smartAlerts, scheduledReports, adminActions } }`. Used by the Welcome widget to show activity since the user's last visit. |
 
 ### Device & Facility
 | Method | Path | Auth | Description |
@@ -1094,7 +1094,17 @@ JWT stored in `localStorage` and module-level variable. Refresh token is also st
 `API_URL` is exported so frontend components (e.g. `Login.tsx`) can build OAuth start URLs like `${API_URL}/auth/oauth/google`.
 
 ### Last-Visit Tracking
-`localStorage['lastVisitAt:<uid>']` (ISO string) — written on explicit logout and on `beforeunload` for the authenticated UID. On the next login the `WelcomeWidget` reads the user-specific key, calls `GET /summary/recent?since=<value>`, and displays activity counts since that timestamp. If the key is absent (first-ever visit or first browser session for that user), the widget defaults to the last 24 hours.
+`localStorage['lastVisitAt:<uid>']` (ISO string) — written on explicit logout and on `beforeunload` for the authenticated UID.
+
+On the next login the `WelcomeWidget` reads the user-specific key, calls `GET /summary/recent?since=<value>`, and displays activity counts since that timestamp. If the key is absent (first-ever visit or first browser session for that user), the widget defaults to the last 24 hours.
+
+The widget shows summary counts for:
+- `pqEvents` — power quality events recorded since last visit
+- `waveforms` — waveform captures created since last visit
+- `alerts` — standard alert rows created since last visit
+- `smartAlerts` — smart alert rows created since last visit
+- `scheduledReports` — scheduled report definitions created since last visit
+- `adminActions` — administrative audit actions performed by the user since last visit
 
 ---
 
