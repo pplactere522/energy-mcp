@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { adminCreateDemoDevice, adminDeleteDemoDevice, fetchMyDevices } from '../api';
 import type { MyDeviceListItem } from '../utilities/apiUtils';
+import { useDeviceSearch } from '../hooks/useDeviceSeatch';
 
 export default function AdminDevices() {
     const [devices, setDevices] = useState<MyDeviceListItem[]>([]);
@@ -12,6 +13,9 @@ export default function AdminDevices() {
     const [displayName, setDisplayName] = useState('');
     const [location, setLocation] = useState('');
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [search, setSearch] = useState('');
+        
+    const filteredlist = useDeviceSearch(devices, search);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -105,10 +109,15 @@ export default function AdminDevices() {
             )}
 
             <section className="bg-gray-800 border border-gray-700 rounded-xl p-6">
+                <input className="bg-gray-700 text-white rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Search devices..."
+                />
                 <h2 className="text-white font-medium mb-4">Your devices</h2>
                 {loading ? (
                     <p className="text-gray-400 text-sm">Loading…</p>
-                ) : devices.length === 0 ? (
+                ) : filteredlist.length === 0 ? (
                     <p className="text-gray-500 text-sm">No devices yet. Add a demo meter above.</p>
                 ) : (
                     <div className="overflow-x-auto">
@@ -123,7 +132,7 @@ export default function AdminDevices() {
                                 </tr>
                             </thead>
                             <tbody className="text-gray-200">
-                                {devices.map(d => (
+                                {filteredlist.map(d => (
                                     <tr key={d.device_id} className="border-b border-gray-700/60">
                                         <td className="py-2 pr-4">{d.device_name ?? '—'}</td>
                                         <td className="py-2 pr-4 font-mono text-xs text-gray-400">{d.device_id}</td>

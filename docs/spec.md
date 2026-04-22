@@ -105,7 +105,7 @@ energy-mcp/
 │       │   ├── OAuthCallback.tsx    ← Receives OAuth redirect, finalises login, navigates to /dashboard
 │       │   ├── Layout.tsx           ← Sidebar + header shell
 │       │   ├── Facility.tsx         ← Facility overview with device cards
-│       │   ├── Device.tsx           ← Single device detail (sparklines, waveform)
+│       │   ├── Device.tsx           ← Single device detail — Overview tab (sparklines, waveform) + History tab (time-series chart, event timeline)
 │       │   ├── Chat.tsx             ← Full-page chat with AI assistant
 │       │   ├── ChatA2A.tsx          ← Agent-to-Agent chat interface
 │       │   ├── ChatWindow.tsx       ← Floating chat widget (used on most pages)
@@ -1083,6 +1083,7 @@ Stores `{ username, uid, role, permissions }` in React state AND `localStorage`.
 ### Key Data Flows
 - **Sparklines**: `GET /device/:id/readings` → 24h arrays → rendered as inline SVG polylines in `Facility.tsx` and `Device.tsx`
 - **Readings by range**: `GET /device/:id/readings/range?fields=f1,f2&start=ISO&end=ISO` → flat array of `{ field, timestamp, value }` — used for time range charts on Device and Facility pages. Frontend helper: `getDeviceReadingsByRange()` in `api.ts`.
+- **Device History tab**: `Device.tsx` has two tabs — **Overview** (existing: key readings grid, sparklines/trends view, recent waveform events) and **History** (field selector, date-range controls, multi-series SVG time-series chart with axis labels, legend with min/max per field, event timeline showing anomaly/PQ counts + waveform triggers). History data fetched via `getDeviceReadingsByRange()` with all selected fields in a single request. `HistoryChart` component renders timestamped X-axis labels (up to 6 ticks) and Y-axis gridlines; `HISTORY_FIELDS` constant lists the 8 supported fields (voltage AN/BN/CN, current A/B/C, frequency, watts total).
 - **Compare**: `GET /compare?deviceIds=...&field=...&hours=...` → Recharts `LineChart` with one line per device
 - **Health**: `GET /facility/health` → `{ scores: [{ device, score, reason }] }` → `HealthBadge` + explanation
 - **Energy Cost**: `GET /energy/cost?reduction=...&hours=...&facility_id=...` → breakdown by device for a facility; rate is resolved from the facility’s `rate_per_kwh` (defaults to the user’s main facility if `facility_id` omitted)
