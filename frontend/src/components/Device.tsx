@@ -177,6 +177,118 @@ function WaveformChart({ series } : { series: number[][] }) {
     );
 }
 
+const HISTORY_FIELDS: { key: string; label: string; unit: string; strokeClass: string; dotClass: string }[] = [
+    { key: 'readings.voltage.a',   label: 'Voltage AN',  unit: 'V',  strokeClass: 'text-blue-300',    dotClass: 'bg-blue-300'    },
+    { key: 'readings.voltage.b',   label: 'Voltage BN',  unit: 'V',  strokeClass: 'text-sky-300',     dotClass: 'bg-sky-300'     },
+    { key: 'readings.voltage.c',   label: 'Voltage CN',  unit: 'V',  strokeClass: 'text-indigo-300',  dotClass: 'bg-indigo-300'  },
+    { key: 'readings.current.a',   label: 'Current A',   unit: 'A',  strokeClass: 'text-emerald-300', dotClass: 'bg-emerald-300' },
+    { key: 'readings.current.b',   label: 'Current B',   unit: 'A',  strokeClass: 'text-teal-300',    dotClass: 'bg-teal-300'    },
+    { key: 'readings.current.c',   label: 'Current C',   unit: 'A',  strokeClass: 'text-green-300',   dotClass: 'bg-green-300'   },
+    { key: 'readings.frequency',   label: 'Frequency',   unit: 'Hz', strokeClass: 'text-amber-300',   dotClass: 'bg-amber-300'   },
+    { key: 'readings.watts.total', label: 'Watts Total', unit: 'W',  strokeClass: 'text-rose-300',    dotClass: 'bg-rose-300'    },
+];
+
+function HistoryChart({
+    readings,
+    fields,
+}: {
+    readings: { field: string; timestamp: string; value: number }[];
+    fields: string[];
+}) {
+    if (readings.length === 0 || fields.length === 0) {
+        return (
+            <div className="h-40 flex items-center justify-center text-sm text-gray-500">
+                No data for selected range and fields.
+            </div>
+        );
+    }
+
+    const W = 900, H = 260;
+    const PAD = { top: 16, right: 20, bottom: 40, left: 56 };
+    const chartW = W - PAD.left - PAD.right;
+    const chartH = H - PAD.top - PAD.bottom;
+
+    const allTimestamps = [...new Set(readings.map(r => r.timestamp))].sort();
+    if (allTimestamps.length < 2) return null;
+
+    const minT = new Date(allTimestamps[0].replace(' ', 'T')).getTime();
+    const maxT = new Date(allTimestamps[allTimestamps.length - 1].replace(' ', 'T')).getTime();
+    const tRange = maxT - minT || 1;
+
+    const allValues = readings.map(r => r.value).filter(Number.isFinite);
+    if (allValues.length === 0) return null;
+
+    const minV = Math.min(...allValues);
+    const maxV = Math.max(...allValues);
+    const vRange = maxV - minV || 1;
+
+    const toX = (ts: string) =>
+        PAD.left + ((new Date(ts.replace(' ', 'T')).getTime() - minT) / tRange) * chartW;
+    const toY = (v: number) =>
+        PAD.top + chartH - ((v - minV) / vRange) * chartH;
+
+    const seriesByField = new Map<string, string>();
+    for (const field of fields) {
+        const pts = readings
+            .filter(r => r.field === field)
+            .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+            .map(r => `${toX(r.timestamp)},${toY(r.value)}`)
+            .join(' ');
+        if (pts) seriesByField.set(field, pts);
+    }
+
+    const tickCount = 5;
+    const step = Math.max(1, Math.floor(allTimestamps.length / tickCount));
+    const xTicks = allTimestamps.filter((_, i) => i % step === 0).slice(0, tickCount + 1);
+    const yTickCount = 4;
+
+    return (
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ minHeight: 180 }} aria-hidden>
+            {Array.from({ length: yTickCount + 1 }, (_, i) => {
+                const v = minV + (i / yTickCount) * vRange;
+                const y = toY(v);
+                return (
+                    <g key={`y-${i}`}>
+                        <line x1={PAD.left} y1={y} x2={PAD.left + chartW} y2={y}
+                            stroke="#374151" strokeWidth="1" strokeDasharray="4 4" />
+                        <text x={PAD.left - 6} y={y + 4} textAnchor="end"
+                            fill="#6B7280" fontSize="10">
+                            {v.toFixed(1)}
+                        </text>
+                    </g>
+                );
+            })}
+            {xTicks.map((ts, i) => {
+                const d = new Date(ts.replace(' ', 'T'));
+                const label = `${d.getMonth() + 1}/${d.getDate()} ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+                return (
+                    <text key={`x-${i}`} x={toX(ts)} y={H - 6}
+                        textAnchor="middle" fill="#6B7280" fontSize="9">
+                        {label}
+                    </text>
+                );
+            })}
+            {fields.map(field => {
+                const points = seriesByField.get(field);
+                if (!points) return null;
+                const meta = HISTORY_FIELDS.find(f => f.key === field);
+                return (
+                    <polyline
+                        key={field}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                        points={points}
+                        className={meta?.strokeClass ?? 'text-gray-400'}
+                    />
+                );
+            })}
+        </svg>
+    );
+}
+
 export default function Device() {
     const { deviceId } = useParams<{ deviceId: string }>();
     const [device, setDevice] = useState<DeviceData | null>(null);
@@ -202,6 +314,16 @@ export default function Device() {
     const [samplesLoading, setSamplesLoading] = useState(false);
     const [samplesError, setSamplesError] = useState('');
     const selectedWaveform = device?.recent_waveforms?.find(waveform => waveform.id == selectedWaveformId);
+
+    const [activeTab, setActiveTab] = useState<'overview' | 'history'>('overview');
+    const [histSelectedFields, setHistSelectedFields] = useState<string[]>(['readings.voltage.a']);
+    const [histInputStart, setHistInputStart] = useState<string>(toLocalDateTimeString(defaultStart));
+    const [histInputEnd, setHistInputEnd] = useState<string>(toLocalDateTimeString(defaultEnd));
+    const [histAppliedRange, setHistAppliedRange] = useState({ start: toLocalDateTimeString(defaultStart), end: toLocalDateTimeString(defaultEnd) });
+    const [histRangeError, setHistRangeError] = useState('');
+    const [histData, setHistData] = useState<{ field: string; timestamp: string; value: number }[] | null>(null);
+    const [histLoading, setHistLoading] = useState(false);
+    const [histError, setHistError] = useState('');
 
     useEffect(() => {
         if(!selectedWaveformId) return;
@@ -259,6 +381,37 @@ export default function Device() {
         setSelectedWaveformId(null);
         setWaveformSamples(null);
         setSamplesError('');
+    }
+
+    function handleHistApplyRange() {
+        const s = new Date(histInputStart);
+        const e = new Date(histInputEnd);
+        if (isNaN(s.getTime()) || isNaN(e.getTime())) {
+            setHistRangeError('Invalid date/time value');
+            return;
+        }
+        if (s >= e) {
+            setHistRangeError('Start must be before end');
+            return;
+        }
+        setHistRangeError('');
+        setHistAppliedRange({ start: histInputStart, end: histInputEnd });
+        setHistData(null);
+    }
+
+    function handleHistPreset(days: number) {
+        const now = new Date();
+        const start = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+        setHistInputStart(toLocalDateTimeString(start));
+        setHistInputEnd(toLocalDateTimeString(now));
+        setHistRangeError('');
+    }
+
+    function toggleHistField(field: string) {
+        setHistSelectedFields(prev =>
+            prev.includes(field) ? prev.filter(f => f !== field) : [...prev, field]
+        );
+        setHistData(null);
     }
 
     function handleApplyRange() {
@@ -394,6 +547,33 @@ export default function Device() {
         void loadSparks();
     }, [deviceId, viewMode, appliedRange, sparkData, sparkLoading]);
 
+    useEffect(() => {
+        if (activeTab !== 'history' || !deviceId || histSelectedFields.length === 0) return;
+
+        let cancelled = false;
+        setHistLoading(true);
+        setHistError('');
+        setHistData(null);
+
+        (getDeviceReadingsByRange(
+            deviceId,
+            histSelectedFields,
+            parseToIsoString(histAppliedRange.start),
+            parseToIsoString(histAppliedRange.end)
+        ) as Promise<RangeReadingsResponse>)
+            .then(res => {
+                if (!cancelled) setHistData(res.readings);
+            })
+            .catch(() => {
+                if (!cancelled) setHistError('Failed to load history data');
+            })
+            .finally(() => {
+                if (!cancelled) setHistLoading(false);
+            });
+
+        return () => { cancelled = true; };
+    }, [deviceId, activeTab, histSelectedFields, histAppliedRange]);
+
     function getStatusColor(status: string): string {
         switch (status.toLowerCase()) {
             case 'online':
@@ -427,12 +607,6 @@ export default function Device() {
             {/* Header */}
             <div className="bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                    {/* <button
-                        onClick={() => navigate('/facility')}
-                        className="text-gray-400 hover:text-white transition-colors"
-                    >
-                        ← Back
-                    </button> */}
                     <div>
                         <h1 className="text-2xl font-bold text-white">{device.device_name}</h1>
                         <span className={`inline-block mt-2 px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(device.status)}`}>
@@ -440,10 +614,27 @@ export default function Device() {
                         </span>
                     </div>
                 </div>
+                <div className="flex gap-2">
+                    {(['overview', 'history'] as const).map(tab => (
+                        <button
+                            key={tab}
+                            type="button"
+                            onClick={() => setActiveTab(tab)}
+                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                                activeTab === tab
+                                    ? 'bg-blue-600 text-white'
+                                    : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                            }`}
+                        >
+                            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             {/* Content */}
             <div className="flex-1 overflow-y-auto px-6 py-8">
+                {activeTab === 'overview' && (<>
                 {error && (
                     <div className="bg-red-900 border border-red-700 rounded-lg p-4 text-red-100 mb-4">
                         {error}
@@ -762,6 +953,171 @@ export default function Device() {
                         <p className="text-gray-500">No waveform events recorded</p>
                     )}
                 </div>
+                </>)}
+
+                {activeTab === 'history' && (
+                    <div className="space-y-6">
+
+                        {/* Field Selector */}
+                        <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                            <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">Fields</p>
+                            <div className="flex flex-wrap gap-2">
+                                {HISTORY_FIELDS.map(f => (
+                                    <button
+                                        key={f.key}
+                                        type="button"
+                                        onClick={() => toggleHistField(f.key)}
+                                        className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                                            histSelectedFields.includes(f.key)
+                                                ? 'bg-blue-600 text-white'
+                                                : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                                        }`}
+                                    >
+                                        <span className={`inline-block w-2 h-2 rounded-full mr-1 ${f.dotClass}`} />
+                                        {f.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Range Controls */}
+                        <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                            <div className="flex flex-col gap-4">
+                                <div className="flex flex-wrap gap-2 items-center">
+                                    <span className="text-xs text-gray-400 uppercase tracking-wide">Preset</span>
+                                    {[1, 7, 30, 90].map(days => (
+                                        <button
+                                            key={days}
+                                            type="button"
+                                            onClick={() => handleHistPreset(days)}
+                                            className="px-3 py-1 rounded-lg bg-gray-700 text-gray-200 text-xs hover:bg-gray-600 transition"
+                                        >
+                                            {days}d
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <label className="block text-sm text-gray-300">
+                                        <span className="text-xs text-gray-400">Start</span>
+                                        <input
+                                            type="datetime-local"
+                                            className="mt-1 w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            value={histInputStart}
+                                            onChange={e => setHistInputStart(e.target.value)}
+                                        />
+                                    </label>
+                                    <label className="block text-sm text-gray-300">
+                                        <span className="text-xs text-gray-400">End</span>
+                                        <input
+                                            type="datetime-local"
+                                            className="mt-1 w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            value={histInputEnd}
+                                            onChange={e => setHistInputEnd(e.target.value)}
+                                        />
+                                    </label>
+                                </div>
+                                {histRangeError && <p className="text-xs text-red-300">{histRangeError}</p>}
+                                <button
+                                    type="button"
+                                    onClick={handleHistApplyRange}
+                                    className="self-start px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-500 transition"
+                                >
+                                    Load History
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* History Chart */}
+                        <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                            <div className="flex items-center justify-between mb-3">
+                                <p className="text-sm font-medium text-gray-200">History Chart</p>
+                                {histData && (
+                                    <span className="text-xs text-gray-500">{histData.length} data points</span>
+                                )}
+                            </div>
+                            {histLoading ? (
+                                <p className="text-gray-400 text-sm py-8 text-center">Loading history...</p>
+                            ) : histError ? (
+                                <p className="text-red-300 text-sm">{histError}</p>
+                            ) : histData && histData.length > 0 ? (
+                                <>
+                                    <HistoryChart readings={histData} fields={histSelectedFields} />
+                                    <div className="flex flex-wrap gap-4 mt-3">
+                                        {histSelectedFields.map(key => {
+                                            const meta = HISTORY_FIELDS.find(f => f.key === key);
+                                            if (!meta) return null;
+                                            const vals = histData.filter(r => r.field === key).map(r => r.value).filter(Number.isFinite);
+                                            const min = vals.length ? Math.min(...vals) : null;
+                                            const max = vals.length ? Math.max(...vals) : null;
+                                            return (
+                                                <div key={key} className="flex items-center gap-2 text-xs">
+                                                    <span className={`inline-block w-3 h-0.5 ${meta.dotClass}`} />
+                                                    <span className="text-gray-300">{meta.label}</span>
+                                                    {min !== null && max !== null && (
+                                                        <span className="text-gray-500">{min.toFixed(1)}–{max.toFixed(1)} {meta.unit}</span>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </>
+                            ) : histData !== null ? (
+                                <p className="text-gray-500 text-sm py-4 text-center">No readings in selected range.</p>
+                            ) : (
+                                <p className="text-gray-500 text-sm py-4 text-center">Select fields and apply range to load history.</p>
+                            )}
+                        </div>
+
+                        {/* Event Timeline */}
+                        <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+                            <p className="text-sm font-medium text-gray-200 mb-4">Event Timeline</p>
+                            <div className="grid grid-cols-2 gap-3 mb-4">
+                                <div className="bg-gray-900 rounded-lg p-3">
+                                    <p className="text-xs text-gray-500 mb-1">Anomalies (this month)</p>
+                                    <p className="text-2xl font-bold text-orange-400">{device.anomaly_count}</p>
+                                </div>
+                                <div className="bg-gray-900 rounded-lg p-3">
+                                    <p className="text-xs text-gray-500 mb-1">PQ Events (this month)</p>
+                                    <p className="text-2xl font-bold text-red-400">{device.pq_event_count}</p>
+                                </div>
+                            </div>
+                            {device.recent_waveforms && device.recent_waveforms.length > 0 ? (
+                                <div className="space-y-2">
+                                    <p className="text-xs text-gray-500 uppercase tracking-wide mb-2">Recent Waveform Triggers</p>
+                                    {device.recent_waveforms.map((wf, idx) => (
+                                        <div key={wf.id || idx} className="flex items-start gap-3 py-2 border-t border-gray-700">
+                                            <div className="w-2 h-2 rounded-full bg-amber-400 mt-1.5 shrink-0" />
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-sm text-gray-200 font-medium truncate">{wf.trigger_type}</span>
+                                                    <span className="text-xs text-gray-500 shrink-0">
+                                                        {new Date(wf.trigger_time.replace(' ', 'T')).toLocaleString()}
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs text-gray-500 mt-0.5">
+                                                    Duration: {formatReadingWithUnit(wf.duration, 'ms', 0)} ·{' '}
+                                                    RMS VAN: {formatReadingWithUnit(wf.rms_van, 'V')} ·{' '}
+                                                    RMS VBN: {formatReadingWithUnit(wf.rms_vbn, 'V')} ·{' '}
+                                                    RMS VCN: {formatReadingWithUnit(wf.rms_vcn, 'V')}
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleWaveformSelect(wf.id)}
+                                                className="text-xs text-blue-300 hover:text-blue-200 shrink-0"
+                                            >
+                                                Samples
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : (
+                                <p className="text-gray-500 text-sm">No waveform events recorded.</p>
+                            )}
+                        </div>
+
+                    </div>
+                )}
             </div>
 
             {selectedWaveformId && (
